@@ -135,7 +135,7 @@ DeleteRoom during recording → `EGRESS_COMPLETE` and the file uploaded (the dea
 - **CI first run (GitHub Actions run 48979931329):** secret-scan, dependency-scan (OSV), pgtap and
   storage-and-db-race **passed**. `worker` **failed** at `npm ci`: the lockfile had an optional peer
   `@types/node` resolved to 18.x, which violates vitest/vite peer ranges. Fixed by pinning
-  `@types/node` 26.6.12 as a devDependency; `npm ci`, the tests and the typecheck pass locally. The CI rerun follows this commit.
+  `@types/node` 26.6.12 as a devDependency; `npm ci`, the tests and the typecheck pass locally. CI rerun (run 48980200419): **all 5 jobs passed**, and OSV-Scanner ran successfully in CI.
 
 ## 8. Security concerns
 F1 token leeway (mitigated) · F2 post-expiry in-flight delete window (disclosed) · F3 signed-URL
