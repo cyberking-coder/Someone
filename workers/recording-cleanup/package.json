@@ -1,0 +1,17 @@
+{
+  "name": "someone-recording-cleanup",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker (cron every 5 min): deletes expired call recordings from R2 under backend-controlled, race-safe leases. Phase 0 implementation; no deployment.",
+  "scripts": {
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "dev": "wrangler dev --test-scheduled"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "5.20261210.1",
+    "typescript": "7.0.2",
+    "vitest": "5.1.2",
+    "wrangler": "4.173.1"
+  }
+}

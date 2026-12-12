@@ -1,0 +1,41 @@
+# Secrets — never commit real values (PRD §25)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.jks
+*.keystore
+service-account*.json
+google-services.json
+GoogleService-Info.plist
+.dev.vars
+supabase/.temp/
+supabase/.branches/
+
+# Dependencies / build output
+node_modules/
+dist/
+build/
+.wrangler/
+coverage/
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.packages
+*.iml
+.idea/
+.vscode/*
+!.vscode/extensions.json
+
+# Recordings and evidence must never be committed, even synthetic ones
+*.ogg
+*.opus
+*.wav
+*.mp3
+
+# OS / misc
+.DS_Store
+Thumbs.db
+*.log

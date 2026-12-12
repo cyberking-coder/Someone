@@ -1,0 +1,91 @@
+# Phase 0 CI: runs the feasibility suites that need no vendor accounts.
+# The LiveKit/Egress suites need a local LiveKit build and are run manually (see poc/README.md).
+# TODO(Phase 1): pin third-party actions to full commit SHAs.
+name: phase0
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  secret-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@v5
+        with: { go-version: 'stable' }
+      - name: gitleaks
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@latest
+          "$(go env GOPATH)/bin/gitleaks" git . --no-banner -c .gitleaks.toml --redact
+
+  dependency-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with: { go-version: 'stable' }
+      - name: osv-scanner
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest
+          "$(go env GOPATH)/bin/osv-scanner" scan source \
+            --lockfile=poc/rtc/package-lock.json \
+            --lockfile=workers/recording-cleanup/package-lock.json
+
+  worker:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: workers/recording-cleanup } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: workers/recording-cleanup/package-lock.json }
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+
+  pgtap:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install PostgreSQL 16 + pgTAP
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-16 postgresql-16-pgtap libtap-parser-sourcehandler-pgtap-perl
+          sudo systemctl start postgresql
+          sudo -u postgres psql -qc "create role ci login superuser password 'ci'"
+          sudo -u postgres createdb -O ci someone_poc
+      - name: Apply POC SQL and run pgTAP
+        env: { PGHOST: 127.0.0.1, PGUSER: ci, PGPASSWORD: ci, PGDATABASE: someone_poc }
+        run: |
+          psql -qc 'create extension pgtap'
+          for f in poc/sql/0*.sql; do psql -q -v ON_ERROR_STOP=1 -f "$f"; done
+          pg_prove poc/sql/tests/*.test.sql
+
+  storage-and-db-race:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: poc/rtc } }
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: poc/rtc/package-lock.json }
+      - uses: actions/setup-python@v5
+        with: { python-version: '3.13' }
+      - name: Start S3 emulator (R2 stand-in)
+        run: |
+          pip install -q "moto[server]"
+          nohup moto_server -H 127.0.0.1 -p 9000 > /tmp/moto.log 2>&1 &
+          sleep 3
+      - name: Postgres for race test
+        run: |
+          sudo systemctl start postgresql
+          sudo -u postgres psql -qc "create role someone_poc login superuser password 'poc-local-only'"
+          sudo -u postgres createdb -O someone_poc someone_poc
+          for f in ../sql/001_session_deadline.sql ../sql/002_recording_lifecycle.sql; do
+            PGPASSWORD=poc-local-only psql -h 127.0.0.1 -U someone_poc -d someone_poc -q -v ON_ERROR_STOP=1 -f "$f"
+          done
+      - run: npm ci
+      - run: node --test --import tsx test/storage.test.ts
+      - run: node --test --import tsx test/db-race.test.ts

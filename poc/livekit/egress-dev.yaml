@@ -1,0 +1,16 @@
+# Phase 0 local-only Egress config. Uploads to a local S3 emulator standing in for R2.
+log_level: info
+api_key: devkey
+api_secret: secret_secret_secret_secret_secret_00
+ws_url: ws://127.0.0.1:7880
+redis:
+  address: 127.0.0.1:6379
+health_port: 9091
+enable_chrome_sandbox: false
+s3:
+  access_key: poc-local
+  secret: poc-local
+  region: auto
+  endpoint: http://127.0.0.1:9000
+  bucket: someone-call-recordings-dev
+  force_path_style: true

@@ -1,0 +1,23 @@
+# Phase 0 local-only LiveKit config. Dev credentials are public defaults; never use outside localhost.
+port: 7880
+bind_addresses: ["127.0.0.1"]
+rtc:
+  tcp_port: 7881
+  udp_port: 7882
+  use_external_ip: false
+  node_ip: 127.0.0.1
+redis:
+  address: 127.0.0.1:6379
+keys:
+  devkey: secret_secret_secret_secret_secret_00
+room:
+  auto_create: false
+  max_participants: 2
+  enabled_codecs:
+    - mime: audio/opus
+webhook:
+  api_key: devkey
+  urls:
+    - http://127.0.0.1:8787/rtc-webhook
+logging:
+  level: info

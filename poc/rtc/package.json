@@ -1,0 +1,26 @@
+{
+  "name": "someone-poc-rtc",
+  "private": true,
+  "type": "module",
+  "description": "Phase 0 feasibility POC: LiveKit audio rooms, scoped tokens, server-side deadline enforcement, S3-compatible recording storage. NOT production code.",
+  "scripts": {
+    "test": "node --test --test-concurrency=1 --import tsx test/*.test.ts",
+    "test:storage": "node --test --import tsx test/storage.test.ts",
+    "test:rtc": "node --test --test-concurrency=1 --import tsx test/rtc.test.ts test/deadline.test.ts",
+    "test:egress": "node --test --import tsx test/egress.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "dependencies": {
+    "@aws-sdk/client-s3": "3.1189.0",
+    "@aws-sdk/s3-request-presigner": "3.1189.0",
+    "@livekit/rtc-node": "1.2.4",
+    "livekit-server-sdk": "2.20.2",
+    "pg": "8.23.1"
+  },
+  "devDependencies": {
+    "@types/node": "26.6.12",
+    "@types/pg": "8.23.1",
+    "tsx": "4.23.15",
+    "typescript": "7.0.2"
+  }
+}

@@ -1,0 +1,58 @@
+# CLAUDE.md — persistent instructions for someone.
+
+someone. ("Someone to Listen") connects adults in India with verified, trained human
+listeners for private, paid 1:1 **audio** conversations. Not dating, not therapy, not
+medical, not an emergency service. Full specification: `docs/PRD.md` (authoritative).
+
+## Non-negotiable rules
+1. Read `docs/PRD.md`, `docs/PROGRESS.md` and `docs/DECISIONS.md` before starting work.
+2. Work phase by phase (`docs/IMPLEMENTATION_PLAN.md`). **Do not start a phase until the
+   founder has approved the previous one.** Current status lives in `docs/PROGRESS.md`.
+3. Never claim something works unless it was implemented **and** tested. Label every item
+   implemented / tested / blocked / pending. Never conceal failed tests.
+4. Never fabricate API responses, payment confirmations, call connections, recordings,
+   ratings, testimonials, metrics or legal approval.
+5. Never commit or log secrets, tokens, OTPs, recording URLs, conversation content or PII.
+   The Supabase service-role key never appears in Flutter, browser JS or the repo.
+6. No paid plans, billable resources, production deploys or app-store publishing without
+   explicit founder approval. Do not assume a free tier permits commercial use.
+7. Fixed stack (PRD §4) — do not substitute: Flutter/Riverpod/GoRouter/Freezed/Dio;
+   Supabase (Postgres, Auth, Edge Functions in Deno/TS, Realtime, RLS); LiveKit + Egress;
+   Cloudflare R2 + Workers; React/Vite/Tailwind/shadcn admin on Cloudflare Pages;
+   Razorpay (+Route); FCM. Firebase is for push only.
+8. Server is authoritative for: prices (integer paise), timers, trial entitlement,
+   matching, payments, earnings, ledger, quality scores, roles, recordings, evidence.
+9. Fake providers only in local/test environments; production config must reject them;
+   fake output must be labelled in dev UI.
+10. Anything that materially affects architecture, spend, security, privacy or business
+    logic and is not specified → record in `docs/DECISIONS.md` and ask the founder.
+
+## Architectural invariants (enforced in the database, not just code)
+- Money: integer paise, no negatives, append-only balanced double-entry ledger, reversals not deletes.
+- No overlapping listener bookings (exclusion constraint); one active session per participant.
+- No recording without both consents for that session + policy version.
+- Preservation beats deletion: no recording deletion under an active evidence hold
+  (lease → confirm → delete → complete protocol; see `poc/sql/002_recording_lifecycle.sql`).
+- Delivered seconds only accrue while both participants are connected and recording is ready;
+  delivered ≤ allowed; device clocks are never used for billing.
+- Object keys contain UUIDs only (`recordings/yyyy/mm/dd/{session}/{recording}.ogg`).
+- RLS default-deny on every exposed table; roles from `role_assignments`, never user metadata.
+- Idempotency keys on booking, trial start, payment, refund, safety report, settlement, recording start.
+
+## Repository layout
+See PRD §5. `poc/` holds Phase 0 feasibility code only — not production code; it is
+ported into `supabase/`, `apps/` and `workers/` in later phases.
+
+## Commands (local)
+- Toolchain notes and every Phase 0 command: `poc/README.md`.
+- pgTAP: `pg_prove poc/sql/tests/*.test.sql` (after applying `poc/sql/*.sql`).
+- Worker: `cd workers/recording-cleanup && npm test && npm run typecheck`.
+- Secret scan: `gitleaks detect --source . --no-banner`.
+
+## Style
+- Feature-first folders; in Flutter separate presentation / domain / data. No DB queries,
+  payment verification or business rules in widgets.
+- Pin exact dependency versions; commit lockfiles.
+- Standard API envelope `{success, data|error{code,message,retryable}, requestId}`; never
+  return raw DB errors or stack traces.
+- Design tokens and copy rules: PRD §6 (light theme, Inter, no dating aesthetics, no fake data).

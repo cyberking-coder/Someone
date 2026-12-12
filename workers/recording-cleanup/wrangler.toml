@@ -1,0 +1,25 @@
+# NOT DEPLOYED. Deployment requires founder approval (PRD §1.1 rules 18–19).
+name = "someone-recording-cleanup"
+main = "src/index.ts"
+compatibility_date = "2026-12-01"
+workers_dev = false   # no public workers.dev route; cron-only
+
+[triggers]
+crons = ["*/5 * * * *"]
+
+# Scoped binding: this Worker can only touch the recordings bucket, never evidence.
+[[r2_buckets]]
+binding = "RECORDINGS"
+bucket_name = "someone-call-recordings-dev"
+
+[vars]
+BACKEND_URL = "http://127.0.0.1:54321/functions/v1"
+MAX_JOBS_PER_RUN = "12"
+# WORKER_BACKEND_SECRET is set with `wrangler secret put` — never committed.
+
+[env.production]
+[[env.production.r2_buckets]]
+binding = "RECORDINGS"
+bucket_name = "someone-call-recordings-prod"
+[env.production.triggers]
+crons = ["*/5 * * * *"]

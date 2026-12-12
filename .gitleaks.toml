@@ -1,0 +1,13 @@
+# Gitleaks configuration. Extends the default ruleset.
+[extend]
+useDefault = true
+
+[allowlist]
+description = "Local-only dummy credentials for 127.0.0.1-bound Phase 0 probes and unit-test fixtures. Not valid anywhere."
+paths = [
+  '''^poc/livekit/(livekit|egress)-dev\.yaml$''',
+]
+regexes = [
+  '''secret_secret_secret_secret_secret_00''',
+  '''poc-local-only''',
+]

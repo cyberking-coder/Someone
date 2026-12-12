@@ -1,0 +1,10 @@
+lateness=1699 ms
+lateness=1870 ms
+lateness=1787 ms
+lateness=1922 ms
+lateness=1876 ms
+lateness=1933 ms
+lateness=1942 ms
+lateness=1855 ms
+lateness=1799 ms
+lateness=2017 ms
