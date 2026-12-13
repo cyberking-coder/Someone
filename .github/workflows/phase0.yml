@@ -83,9 +83,11 @@ jobs:
           sudo systemctl start postgresql
           sudo -u postgres psql -qc "create role someone_poc login superuser password 'poc-local-only'"
           sudo -u postgres createdb -O someone_poc someone_poc
-          for f in ../sql/001_session_deadline.sql ../sql/002_recording_lifecycle.sql; do
+          for f in ../sql/0*.sql; do
             PGPASSWORD=poc-local-only psql -h 127.0.0.1 -U someone_poc -d someone_poc -q -v ON_ERROR_STOP=1 -f "$f"
           done
       - run: npm ci
+      - run: npx tsc --noEmit -p .
       - run: node --test --import tsx test/storage.test.ts
-      - run: node --test --import tsx test/db-race.test.ts
+      - name: D-005 randomized races (10,000) + D-007 nonce concurrency
+        run: node --test --import tsx test/db-race.test.ts

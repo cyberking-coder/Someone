@@ -1,0 +1,28 @@
+{
+  "probeZeroTrackEgressStatusAfter15s": "EGRESS_STARTING",
+  "waiting": {
+    "forcedSubscribeAttempts": 2,
+    "loudFramesC": 0,
+    "loudFramesL": 0,
+    "subscribedC": 0,
+    "subscribedL": 0
+  },
+  "egressActiveMs": 843,
+  "grant": {
+    "grantToMutualAudioMs": 48,
+    "neededClientResubscribe": false
+  },
+  "recording": {
+    "grantOffsetS": 2.31,
+    "meanDbBeforeGrant": -12.2,
+    "meanDbAfterGrant": -12.1,
+    "sizeBytes": 34151
+  },
+  "interruption": {
+    "failureToRevokeMs": 70,
+    "failureToLastPeerAudioMs": 127,
+    "framesAfterRevokeAndForcedSubscribe": 0,
+    "recoveryMs": 1015,
+    "recoveryEgressActiveMs": 952
+  }
+}

@@ -12,14 +12,18 @@
 | K7 | Synthetic sine-tone audio | Bitrates/sizes may differ for speech | Measure on real devices (V7) |
 | K8 | Self-hosted LiveKit 1.14.0 / Egress 1.15.0, not LiveKit Cloud | Cloud defaults may differ | V1, V3, V4 |
 | K9 | Flutter runs as root in the container (warning only) | None | n/a |
+| K10 | `developers.cloudflare.com` is blocked by the build environment's proxy | Docs can't be read directly | Read Cloudflare's official docs source from GitHub (`cloudflare/cloudflare-docs`), recording the commit |
 
 ## Product/technical limitations found
 | # | Limitation | Decision ref |
 |---|---|---|
-| L1 | Audio-only composite egress is **stereo**; mono not selectable | D-003 (approval needed) |
+| L1 | Audio-only composite egress is **stereo**; mono not selectable | D-003 — **stereo approved 2026-12-13** |
 | L2 | Default composite bitrate ≈ 130 kbps; `audioBitrate: 32` must always be set | D-003 |
 | L3 | Track egress follows publisher bitrate; storage not controllable | D-004 |
 | L4 | LiveKit JWT leeway 60 s | D-008 |
 | L5 | Deadline enforcement overrun up to ≈ 2 s (local); delivered time is capped, so billing is unaffected | D-002 |
 | L6 | Cleanup Worker ≤ 12 jobs per run on the Free plan (≈ 3,456/day) | VENDOR_COSTS |
 | L7 | Supabase Free pauses inactive projects; unsuitable for production | VENDOR_COSTS |
+| L8 | Egress waits for a published track before ACTIVE; the media gate restricts subscription instead of publishing | D-009 / F7 |
+| L9 | 2 consecutive DeleteRoom failures → 7.2–7.4 s termination lateness locally (backoff 1 s, 2 s + 2 s sweep) | D-002 / F9 |
+| L10 | Admission refuses every session until a founder enters the verified LiveKit allowance and the measured R2 account usage | D-015 (fail closed by design) |

@@ -93,3 +93,44 @@ export async function createSessionRoom(cfg: LkConfig, sessionId: string) {
 export async function terminateSessionRoom(cfg: LkConfig, sessionId: string): Promise<void> {
   await roomService(cfg).deleteRoom(roomNameForSession(sessionId));
 }
+
+// ---------------------------------------------------------------------------
+// D-009 media gate (subscription gate).
+//
+// Measured: RoomComposite audio-only Egress 1.15.0 does not reach EGRESS_ACTIVE while
+// the room has zero published tracks (stayed EGRESS_STARTING > 15 s). A "no publish until
+// recording" gate therefore deadlocks. Instead participants join WAITING with:
+//   canPublish = microphone only, canSubscribe = false
+// so Egress (its own subscriber) can record, but neither human can hear the other.
+// After EGRESS_ACTIVE the backend grants canSubscribe; on recording failure (D-016) it
+// revokes canSubscribe again (publishing stays allowed so a recovery Egress can start).
+// Enforcement is in the SFU, not in client UI.
+// ---------------------------------------------------------------------------
+
+/** WAITING grant: may publish microphone, may NOT subscribe (hears nothing). */
+export function waitingGrant(room: string): VideoGrant {
+  return { ...audioOnlyGrant(room), canSubscribe: false };
+}
+
+export async function issueWaitingToken(
+  cfg: LkConfig,
+  opts: { sessionId: string; participantIdentity: string },
+): Promise<string> {
+  const at = new AccessToken(cfg.apiKey, cfg.apiSecret, { identity: opts.participantIdentity, ttl: RTC_TOKEN_TTL_SECONDS });
+  at.addGrant(waitingGrant(roomNameForSession(opts.sessionId)));
+  return at.toJwt();
+}
+
+const PUB = { canPublish: true, canPublishData: false, canPublishSources: [TrackSource.MICROPHONE] };
+const LISTEN_ON = { ...PUB, canSubscribe: true };
+const LISTEN_OFF = { ...PUB, canSubscribe: false };
+
+/** Server-side: let the participant hear the peer (call only after EGRESS_ACTIVE). */
+export async function grantListening(cfg: LkConfig, sessionId: string, identity: string) {
+  return roomService(cfg).updateParticipant(roomNameForSession(sessionId), identity, { permission: LISTEN_ON });
+}
+
+/** Server-side: stop the participant hearing the peer (recording not ready / interrupted). */
+export async function revokeListening(cfg: LkConfig, sessionId: string, identity: string) {
+  return roomService(cfg).updateParticipant(roomNameForSession(sessionId), identity, { permission: LISTEN_OFF });
+}

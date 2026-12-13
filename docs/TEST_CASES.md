@@ -4,6 +4,20 @@ Master catalogue from PRD §27. Status: **PASS (P0-POC)** = passed in a Phase 0 
 re-implemented against production code) · **Pending (Pn)** = scheduled for phase n · **Manual** =
 needs real devices or people. Evidence paths are relative to the repo root.
 
+## Phase 0 v2 executed results (2026-12-13, Founder Decision PRD v2.0)
+| Suite | Command | Result |
+|---|---|---|
+| pgTAP: session timer v2 (D-002, D-016) | `pg_prove poc/sql/tests/session_deadline.test.sql` | 51/51 pass |
+| pgTAP: recording lifecycle v2 (D-005, D-017) | `pg_prove poc/sql/tests/recording_lifecycle.test.sql` | 65/65 pass |
+| pgTAP: request nonces (D-007) | `pg_prove poc/sql/tests/request_nonces.test.sql` | 8/8 pass |
+| pgTAP: pilot controls (D-012, D-015, D-018, D-019) | `pg_prove poc/sql/tests/pilot_controls.test.sql` | 46/46 pass |
+| pgTAP: RTC token policy (D-008, D-011) | `pg_prove poc/sql/tests/rtc_token_policy.test.sql` | 16/16 pass |
+| DB races (D-005, D-007) | `node --test --import tsx poc/rtc/test/db-race.test.ts` | 3/3 pass; **10,000 races, 0 violations** (4 passing runs); 50 × 64 concurrent nonce consumers, exactly 1 winner each |
+| Deadline E2E v2 (D-002) | `poc/rtc/test/deadline.test.ts` | 6/6 pass; 200-session local lateness p95 1.92 s, p99 2.00 s, max 2.02 s, 0 early, 0 > 10 s |
+| Media gate (D-009, D-016) | `poc/rtc/test/gate.test.ts` | 3/3 pass × 3 runs; 0 frames before grant; revoke in 70–79 ms; recovery about 1.0 s |
+| Cleanup Worker v2 (D-005, D-007) | `cd workers/recording-cleanup && npm test` | 22/22 pass; typecheck pass |
+| Negative control | `MUTANT=skip-confirm RACES=2000 node --test --import tsx test/db-race.test.ts` | **Fails as intended** (detects the evidence loss) |
+
 ## Phase 0 executed results (2026-12-12)
 | Suite | Command | Result |
 |---|---|---|

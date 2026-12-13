@@ -6,9 +6,13 @@ created. Results: `docs/PROGRESS.md` (Phase 0 report) and `poc/results/`.
 
 | Probe | Location | What it proves |
 |---|---|---|
-| Session timer + deadline (SQL) | `sql/001_session_deadline.sql` | Server-clock timer, pause on disconnect, 60 s/120 s reconnection grace, SKIP LOCKED claim, delivered ≤ allowed |
-| Recording lifecycle (SQL) | `sql/002_recording_lifecycle.sql` | Lease→confirm→delete→complete protocol, evidence holds win, PII-free keys, hash-verified preservation |
-| pg_cron sweeper (SQL) | `sql/003_deadline_sweeper.sql` | Sub-minute scheduler → claim → notify enforcer |
+| Session timer + deadline v2 (SQL) | `sql/001_session_deadline.sql` | D-002/D-016: accrual only while both present **and** recording ready, reconnection grace, recording-interruption pause + one recovery, coverage gaps, durable termination jobs (lease, retry/backoff, escalation, reconciliation), state_version |
+| Recording lifecycle v2 (SQL) | `sql/002_recording_lifecycle.sql` | D-005/D-017: claim→confirm(commit)→delete→verify→complete with fencing tokens and expiring leases, commit trigger, atomic report+hold, custody fields, playback authorisation |
+| pg_cron sweeper (SQL) | `sql/003_deadline_sweeper.sql` | Sub-minute scheduler → termination jobs → notify enforcer (pg_net in production) |
+| Request nonces (SQL) | `sql/004_request_nonces.sql` | D-007 durable atomic replay protection |
+| Pilot controls (SQL) | `sql/005_pilot_controls.sql` | D-012 rounding + reversal ledger; D-015/D-018/D-019 admission gate |
+| RTC token policy (SQL) | `sql/006_rtc_token_policy.sql` | D-008 issuance checks; D-011 consent, decline, withdrawal; one live session per participant |
+| Media gate | `rtc/test/gate.test.ts` | D-009 subscription gate (finding F7) and D-016 interruption/recovery on real LiveKit + Egress |
 | LiveKit audio | `rtc/src/livekit.ts`, `rtc/test/rtc.test.ts` | Scoped audio-only tokens, 2-person rooms, refusals, webhooks, DeleteRoom termination |
 | Deadline end-to-end | `rtc/test/deadline.test.ts` | pg_cron(2 s) → DeleteRoom with no client cooperation; reconnection pause/resume |
 | Race stress | `rtc/test/db-race.test.ts` | Concurrent workers vs Safety Shield holds on real Postgres connections |
@@ -55,7 +59,8 @@ cd poc/rtc && npm ci
 node --test --import tsx test/storage.test.ts
 node --test --test-concurrency=1 --import tsx test/rtc.test.ts      # ~75 s (token leeway wait)
 node --test --import tsx test/deadline.test.ts
-node --test --import tsx test/db-race.test.ts
+node --test --import tsx test/db-race.test.ts                       # 10,000 races (~30 s); RACES=1000 for a quick run
+node --test --import tsx test/gate.test.ts                          # ~50 s
 node --test --import tsx test/egress.test.ts                        # ~2 min
 cd ../../workers/recording-cleanup && npm ci && npm test && npm run typecheck
 ```

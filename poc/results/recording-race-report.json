@@ -1,0 +1,32 @@
+{
+  "races": 10000,
+  "elapsedS": 27.963,
+  "finalStatuses": {
+    "DELETED": 5044,
+    "PRESERVATION_PENDING": 4956
+  },
+  "initialReportOutcomes": {
+    "PRESERVATION_PENDING": 4950,
+    "EVIDENCE_UNAVAILABLE": 128,
+    "EVIDENCE_MAY_BE_UNAVAILABLE": 8
+  },
+  "deletesIssued": 5147,
+  "stats": {
+    "phase.DELETE": 5322,
+    "stall.beforeConfirm": 109,
+    "crash.afterClaim": 161,
+    "confirm.COMMITTED": 5050,
+    "crash.afterDelete": 109,
+    "crash.afterCommit": 130,
+    "confirm.STALE_FENCE": 32,
+    "complete.DELETED": 5042,
+    "r2.deleteError": 163,
+    "complete.RETRY": 159,
+    "report.replayed": 297,
+    "confirm.LEASE_EXPIRED": 79,
+    "phase.RESUME": 390,
+    "phase.VERIFY_ONLY": 8,
+    "complete.DELETED_EVIDENCE_UNAVAILABLE": 2,
+    "complete.PRESERVATION_PENDING": 6
+  }
+}

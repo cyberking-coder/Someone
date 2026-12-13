@@ -8,6 +8,7 @@
 import {
   AudioFrame,
   AudioSource,
+  AudioStream,
   LocalAudioTrack,
   LocalVideoTrack,
   Room,
@@ -29,6 +30,16 @@ export class SyntheticParticipant {
   disconnectedAt?: number;
   disconnectReason?: unknown;
   dataReceived = 0;
+  /** timestamps (ms) when a remote audio track was published / unpublished, as seen by this peer */
+  remotePublishedAt: number[] = [];
+  remoteUnpublishedAt: number[] = [];
+  localUnpublishedAt?: number;
+  permissionChanges = 0;
+  /** remote audio actually decoded by this peer: frames whose RMS exceeds a silence floor */
+  loudFramesReceived = 0;
+  firstLoudFrameAt?: number;
+  lastLoudFrameAt?: number;
+  subscribedAt: number[] = [];
 
   constructor(readonly label: string, readonly toneHz = 440) {
     this.room.on(RoomEvent.Disconnected, (reason: unknown) => {
@@ -38,6 +49,13 @@ export class SyntheticParticipant {
     this.room.on(RoomEvent.DataReceived, () => {
       this.dataReceived++;
     });
+    this.room.on(RoomEvent.TrackPublished, () => this.remotePublishedAt.push(Date.now()));
+    this.room.on(RoomEvent.TrackUnpublished, () => this.remoteUnpublishedAt.push(Date.now()));
+    this.room.on(RoomEvent.TrackSubscribed, (track: any) => {
+      this.subscribedAt.push(Date.now());
+      void this.countFrames(track);
+    });
+    this.room.on(RoomEvent.LocalTrackUnpublished, () => { this.localUnpublishedAt = Date.now(); });
   }
 
   async connect(url: string, token: string): Promise<void> {
@@ -70,6 +88,30 @@ export class SyntheticParticipant {
         return; // source closed / room gone
       }
     }
+  }
+
+  private async countFrames(track: any): Promise<void> {
+    try {
+      for await (const f of new AudioStream(track, SAMPLE_RATE, 1) as AsyncIterable<AudioFrame>) {
+        let sum = 0;
+        for (let i = 0; i < f.data.length; i++) sum += f.data[i] * f.data[i];
+        if (Math.sqrt(sum / Math.max(1, f.data.length)) > 100) {
+          this.loudFramesReceived++;
+          const now = Date.now();
+          this.firstLoudFrameAt ??= now;
+          this.lastLoudFrameAt = now;
+        }
+      }
+    } catch { /* stream ended */ }
+  }
+
+  /** Client tries to subscribe to every remote track itself (must not bypass the server gate). */
+  forceSubscribeAll(): number {
+    let n = 0;
+    for (const p of this.room.remoteParticipants.values()) {
+      for (const pub of p.trackPublications.values()) { (pub as any).setSubscribed(true); n++; }
+    }
+    return n;
   }
 
   /** Attempt to publish a camera track — the token policy must reject this. */

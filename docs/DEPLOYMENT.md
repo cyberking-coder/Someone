@@ -15,7 +15,9 @@ been created. Every step below requires explicit founder approval, and all accou
 ## 2. Account and resource checklist (founder-owned)
 - [ ] GitHub org/repo ownership and branch protection (required checks, manual production approval)
 - [ ] Supabase org → dev project (Free). Production plan decision later (Free pauses; see VENDOR_COSTS)
-- [ ] Cloudflare account → R2 enabled → private buckets `someone-call-recordings-dev`, `someone-safety-evidence-dev`.
+- [ ] Cloudflare account → R2 enabled → private buckets `someone-call-recordings-dev`, `someone-safety-evidence-dev`
+      (later `someone-call-recordings-prod`, `someone-safety-evidence-prod`). Confirm the account is **not** on the
+      legacy Workers "Bundled" usage model (it has no cron duration limit; D-005 commit lease relies on 15 min).
       **Do not** enable r2.dev public URLs or custom domains on these buckets.
 - [ ] R2 API tokens: (a) Egress writer: Object Write, recordings-dev only; (b) evidence copier;
       (c) playback signer: Object Read, evidence-dev only
@@ -36,7 +38,14 @@ node --test --import tsx test/egress.test.ts      # webhook assertions need a pu
 ```
 Note: Cloud webhooks cannot reach `127.0.0.1`. For V4, point the project webhook at a temporary
 dev Edge Function and inspect its logs. V5 needs a hosted Supabase project with `pg_cron` and
-`pg_net` enabled. V6 needs `wrangler deploy` (dev account) and `wrangler secret put WORKER_BACKEND_SECRET`.
+`pg_net` enabled. V6 needs `wrangler deploy` (dev account) and `wrangler secret put WORKER_BACKEND_SECRET`, with
+`WORKER_KEY_ID=dev-<label>`. Dev and prod secrets must differ (D-007). The backend verifier needs
+the nonce table (`poc/sql/004_request_nonces.sql`).
+H1 (D-002): run the 200-test hosted expiry matrix with pg_cron `'2 seconds'` and pg_net → Edge →
+DeleteRoom, recording p50/p95/p99/max. H2 (D-008): after DeleteRoom on LiveKit Cloud, rejoin with
+the old (still valid) token must fail. H3 (D-009): run `poc/rtc/test/gate.test.ts` against Cloud.
+Before any hosted session can be admitted, a founder must enter the verified LiveKit allowance and
+the measured R2 usage (`set_pilot_setting`), because admission fails closed (D-015).
 Set `WRANGLER_SEND_METRICS=false` to disable telemetry.
 
 ## 4. Planned deployment procedure (later phases)

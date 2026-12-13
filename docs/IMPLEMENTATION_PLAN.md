@@ -23,7 +23,15 @@ flowchart LR
 | Private access and signed URLs | Partial: expiry enforcement needs real R2 |
 | Automatic deletion (Worker + race-safe state machine) | Done, tested (unit + DB stress) |
 
-**Remaining Phase 0 verification, which needs founder-owned free accounts (Q4 in DECISIONS):**
+**Founder Decision PRD v2.0 (approved 2026-12-13), local safeguards. All implemented and tested locally:**
+D-002 durable termination jobs, retries, reconciliation and state_version · D-005 fencing, leases,
+commit trigger and atomic report + hold (10,000 races) · D-007 HMAC v2 and the durable nonce store ·
+D-008 token issuance checks · D-009 subscription media gate (finding F7) · D-011 consent / decline /
+withdrawal · D-012 rounding and reversal ledger · D-015/D-018/D-019 admission gate · D-016
+interruption handling · D-017 custody and playback authorisation. Details: `PROGRESS.md` (v2 addendum).
+
+**Remaining Phase 0 verification. It needs founder-owned free dev accounts and credentials (D-013).
+V1–V7 are from v1; H1–H5 were added by v2:**
 | ID | Verify on real vendors | Why the local POC cannot prove it |
 |---|---|---|
 | V1 | LiveKit **Cloud** Egress → **R2** upload (S3 endpoint, `region=auto`, checksum headers) | Local used moto; R2 rejects some S3 features |
@@ -33,7 +41,12 @@ flowchart LR
 | V5 | Hosted Supabase: pg_cron `'2 seconds'` + pg_net → Edge Function latency | pg_net not available locally |
 | V6 | Worker deployed to a dev account with the R2 binding, cron fires, deletes | Not deployed (approval) |
 | V7 | Speech bitrate and size from real phones (Opus voice) | Synthetic tones used |
-A ready-to-run checklist for V1–V7 is in `DEPLOYMENT.md` §3.
+| H1 | **D-002: ≥ 200 hosted expiry tests** (normal, concurrent, cold start, network delay, duplicate jobs, worker/Edge failure, DB contention, reconnection near expiry); p95 ≤ 3 s, p99 ≤ 5 s | Hosted pg_net/Edge/LiveKit Cloud latency |
+| H2 | **D-008: LiveKit Cloud** proves expired/deleted sessions cannot be recreated with old credentials | Cloud room auto-create behaviour |
+| H3 | **D-009:** Cloud Egress behaviour with zero tracks, and the subscription gate on Cloud | Self-hosted only (F7) |
+| H4 | **D-003:** 30 synthetic *speech* conversations (Hindi/English/Hinglish, noise, Bluetooth, low-cost Android) | Needs people and devices (**founder**) |
+| H5 | Cloudflare account is not on the legacy Bundled plan (cron duration bound for the commit lease) | Account property |
+A ready-to-run checklist for V1–V7 and H1–H5 is in `DEPLOYMENT.md` §3.
 
 ## Phase 1 — Application foundation
 - Monorepo layout per PRD §5. Flutter app (`apps/mobile`) with Riverpod, GoRouter, Freezed, Dio,

@@ -1,23 +1,24 @@
 -- =============================================================================
--- Phase 0 POC — scheduler half of the deadline mechanism.
+-- Phase 0 POC — scheduler half of the deadline mechanism (D-002).
 --
--- Production design (to be validated on a hosted Supabase project):
---   pg_cron job every 2 seconds -> poc.sweep_due_sessions() ->
---   pg_net HTTP POST to Edge Function `end-session` (service auth) ->
---   LiveKit RoomService.DeleteRoom -> complete_session() reconciliation.
+-- Production design (validated on hosted Supabase only after dev credentials exist):
+--   pg_cron every 2 s -> poc.sweep_due_sessions():
+--       due sessions -> request_termination() (ENDING + durable job, one tx)
+--       any due job  -> pg_net.http_post to Edge Function `process-termination-jobs`
+--                       (signed, D-007); pg_net is asynchronous, so no transaction waits
+--                       on the network
+--   Edge Function -> claim_termination_jobs -> LiveKit DeleteRoom -> confirm / fail.
 --
--- Local POC substitute for pg_net (not installed locally): pg_notify on channel
--- 'session_deadline'; a LISTENing enforcer process performs the provider call.
--- The claim semantics are identical, so the measured latency is representative
--- of scheduler cadence + provider call, minus pg_net/Edge cold-start overhead.
+-- Local substitute for pg_net (not available locally): pg_notify('termination_jobs');
+-- a LISTENing enforcer performs the same claim -> DeleteRoom -> confirm/fail sequence.
 -- =============================================================================
 
 create or replace function poc.sweep_due_sessions() returns integer language plpgsql as $$
-declare r record; n int := 0;
+declare n int; due int;
 begin
-  for r in select * from poc.claim_due_sessions('pg_cron', 100) loop
-    perform pg_notify('session_deadline', json_build_object('session_id', r.session_id, 'reason', r.reason)::text);
-    n := n + 1;
-  end loop;
+  select count(*) into n from poc.claim_due_sessions('pg_cron', 100);
+  select count(*) into due from poc.termination_jobs
+   where (status = 'PENDING' and next_attempt_at <= now()) or (status = 'IN_PROGRESS' and lease_expires_at <= now());
+  if due > 0 then perform pg_notify('termination_jobs', due::text); end if;
   return n;
 end $$;

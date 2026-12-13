@@ -2,6 +2,14 @@
 
 > Stored verbatim as provided by the founder on 2026-12-12. This document is authoritative.
 > Changes require founder approval and must be recorded in `docs/DECISIONS.md`.
+>
+> **AMENDMENT — Founder Decision PRD v2.0, approved 2026-12-13** (`docs/FOUNDER_DECISIONS_V2.md`).
+> Where this document conflicts with v2.0, **v2.0 takes precedence**. The original text below is kept
+> unchanged, with inline "Amended by" notes at the affected sections: C10, §12, §13.2, §13.4, §14.2,
+> §14.3, §14.7, §14.9, §14.10–14.11, §14.12, §15.2, §20. Further v2.0 decisions with no single PRD
+> section: D-013 free-tier dev infrastructure only under founder ownership; D-014 India-first
+> residency; D-018 staffed hours 10:00–22:00 IST (safety reports 24/7); D-019 pilot limits;
+> D-020 release gates (`docs/RELEASE_GATES.md`).
 
 **Version:** 1.0  
 **Product:** someone. — Someone to Listen  
@@ -623,6 +631,8 @@ Eligible customers may choose a free three-minute trial before purchasing.
 
 ## C10 — Recording consent
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-011:** consent is mandatory for **every** V1 call, including trials; no unrecorded option. Decline → cancel without charge, restore the trial, release the reservation, refund. Withdrawal ends the call. Exact disclosure text: see `FOUNDER_DECISIONS_V2.md` §13. Requires legal review.**
+
 Route: `/customer/consent`
 
 Clearly disclose:
@@ -1014,6 +1024,8 @@ Never rely exclusively on client-side checks.
 
 # 12. FREE TRIAL ENGINE
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-012/D-019:** trial listener compensation ₹8 per delivered trial; ≤ 20 new trials per IST day; ≤ 2 trials per verified customer; limits changeable only by authorised roles.**
+
 - Two introductory trials per eligible verified customer.
 - Duration: 180 connected seconds each.
 - No payment method required.
@@ -1051,6 +1063,8 @@ Use LiveKit for one-to-one audio.
 
 ## 13.2 RTC tokens
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-008:** TTL 120 s, microphone only, no data, opaque identity; before issuing or refreshing, verify account, membership, eligibility, suspension, termination, consent and conflicting sessions. Hosted LiveKit Cloud must prove deleted sessions cannot be recreated with old credentials.**
+
 Issue tokens through an authorised Edge Function.
 
 Token requirements:
@@ -1083,6 +1097,8 @@ EXPIRED
 Only approved transitions are allowed.
 
 ## 13.4 Timer
+
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-002:** pg_cron (2 s) + `FOR UPDATE SKIP LOCKED` + pg_net + Edge Function + DeleteRoom, durable termination jobs with retry and reconciliation, no transaction held across network calls; required session fields and the 200-test hosted acceptance (p95 ≤ 3 s, p99 ≤ 5 s, > 10 s = incident). Countdown starts only after both joined, both consents valid, recording ready and server authorisation.**
 
 The server is authoritative.
 
@@ -1143,6 +1159,8 @@ Do not treat R2 as a recording engine.
 
 ## 14.2 Recording format
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-003:** **stereo** (not mono) Opus/Ogg, 48 kHz, explicit 32 kbps, RoomComposite audio-only — subject to the 30-conversation intelligibility test. **D-004:** composite only in V1; participant metadata is not speaker attribution.**
+
 Preferred:
 
 - Opus audio
@@ -1157,6 +1175,8 @@ Use only formats actually supported by the selected LiveKit Egress configuration
 If the preferred format is unsupported, document the supported alternative, actual bitrate, storage implications and obtain approval before changing the production configuration.
 
 ## 14.3 Recording startup
+
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-009/D-016:** recording must be active before conversation audio is exchanged (media gate enforced by the SFU, not the UI); 15 s readiness timeout; on failure no charge, no trial consumption, exact message in `FOUNDER_DECISIONS_V2.md` §11. Mid-call failure: pause timer, one recovery, end + refund if it fails, record coverage gaps, never mark partial as full. Implementation finding F7 (`DECISIONS.md`).**
 
 - Verify both consent records.
 - Create the authorised RTC room.
@@ -1218,6 +1238,8 @@ Do not assume an S3 ETag is a SHA-256 hash.
 
 ## 14.7 Recording states
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-005:** states are RECORDING, FINALISING, UPLOADED, VERIFIED, PRESERVATION_PENDING, PRESERVED, **DELETION_CLAIMED, DELETION_COMMITTED**, DELETED, FAILED (DELETION_PENDING is superseded). See `RECORDING_LIFECYCLE.md`.**
+
 ```text
 REQUESTED
 STARTING
@@ -1244,6 +1266,8 @@ Do not prevent safety reports after recording expiry.
 
 ## 14.9 Scheduled deletion
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-005/D-006/D-007:** protocol claim → **confirm** → delete → verify → complete, expiring leases with unique fencing tokens, report + hold in one transaction, every attempt audited; Worker uses an R2 binding to the recordings bucket only; HMAC v2 authentication with key IDs and durable nonces.**
+
 Implement a Cloudflare Worker with a scheduled trigger every five minutes.
 
 The worker must:
@@ -1267,6 +1291,8 @@ A lifecycle fallback may be configured only after evidence-race and recovery tes
 
 ## 14.10 Evidence preservation
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-017:** mandatory chain-of-custody fields; trusted server-side SHA-256 (never the ETag); copy verified before the source is deleted.**
+
 When a participant presses Safety Shield:
 
 - Create a safety case immediately.
@@ -1285,6 +1311,8 @@ If recording fails, disclose that audio evidence is unavailable. Preserve other 
 
 ## 14.11 Evidence access
 
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-017:** investigators need MFA and a valid case reference; every playback authorisation and attempt is audited; support agents can never listen.**
+
 Only authorised SAFETY personnel may request playback.
 
 Require MFA and an investigation reference.
@@ -1300,6 +1328,8 @@ Do not allow ordinary support staff to access recordings.
 Do not provide unrestricted bulk downloads.
 
 ## 14.12 Cost controls
+
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-015:** R2 warning 7 GB, **critical 8 GB** (was 9 GB), stop new recorded sessions when *projected* usage (incl. reservations, pending uploads, evidence, failed cleanup, other usage) would reach 9 GB; reserve storage before accepting a session. LiveKit warn 70 %, escalate 85 %, stop at projected 95 %. ₹0 unapproved spend; ₹1,000/month pilot contingency proposed only.**
 
 Track:
 
@@ -1341,6 +1371,8 @@ Do not enable live payments until app store payment-policy requirements and Indi
 No floating-point currency calculations.
 
 ## 15.2 Revenue share
+
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-012:** round half up: `listener_payout_paise = floor((eligible × 65 + 50) / 100)`, remainder to platform; refunds via reversal entries.**
 
 Initial commercial assumption:
 
@@ -2053,6 +2085,8 @@ Test every RLS policy with anonymous, customer, listener and administrative iden
 ---
 
 # 20. BACKEND FUNCTION CONTRACTS
+
+> **Amended by Founder Decision PRD v2.0 (approved 2026-12-13), D-005/Q3:** adds `confirm-cleanup-job` (between `claim-cleanup-jobs` and `complete-cleanup-job`); cleanup endpoints take a fencing token.**
 
 Implement the following Supabase Edge Functions.
 

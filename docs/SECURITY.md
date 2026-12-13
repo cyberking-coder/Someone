@@ -29,15 +29,43 @@ Phase 0 probe, not yet in production code) or **[Planned]**.
 - **[Implemented+tested]** Worker ⇄ backend HMAC-SHA256 with timestamp (±300 s) and nonce replay
   protection, constant-time comparison; the Worker refuses keys outside `recordings/`; logs carry no object keys.
 
+## 2a. Controls added for Founder Decision PRD v2.0 (2026-12-13)
+- **[POC-tested]** D-009 media gate: the waiting token has `canSubscribe=false`, enforced by the
+  SFU. Even a modified client forcing subscription decoded **0** audio frames before the server
+  grant. On recording failure, listening is revoked within 70–79 ms.
+- **[POC-tested]** D-005 fencing tokens and expiring leases. A stale worker's confirm and complete
+  are rejected (`STALE_FENCE`). A DB trigger refuses `DELETION_COMMITTED` under an active hold;
+  `DELETED` is terminal and reachable only from COMMITTED. The commit lease (960 s) exceeds the
+  platform's cron duration limit (900 s, verified from Cloudflare docs) so a stale delete cannot
+  land after a re-claim. A negative-control mutant is detected.
+- **[Implemented+tested]** D-007 HMAC v2:
+  - signs canonical method, path, query, timestamp, nonce, key ID and body SHA-256;
+  - verifies with `crypto.subtle.verify` (constant time);
+  - names keys `<env>-<label>`, and prod refuses dev keys;
+  - supports rotation through a keyring;
+  - stores nonces atomically and durably (900 s), consuming one only after the signature
+    verifies.
+- **[POC-tested]** D-008 issuance: tokens are refused for non-members, suspended accounts,
+  terminated sessions, missing or old-version consent, and conflicting live sessions. One live
+  session per participant is enforced by a DB trigger.
+- **[POC-tested]** D-017: PRESERVED requires the copy's hash and size to equal the source's.
+  Playback needs the investigator role, MFA and a linked case. Every attempt goes to an
+  append-only access log, and support agents are always refused.
+- **[POC-tested]** Ledger entries and transactions are append-only (trigger); each transaction is
+  balanced at commit.
+
 ## 3. Findings and residual risks from Phase 0
 | # | Finding | Severity | Status |
 |---|---|---|---|
 | F1 | LiveKit accepts tokens for up to 60 s past `exp` | Low | Mitigated by room deletion + no auto-create; keep TTL short |
-| F2 | Report made after 24 h expiry *during* an in-flight delete can lose evidence | Low | Disclosed honestly (`EVIDENCE_MAY_BE_UNAVAILABLE`); window ≈ one HTTP request |
+| F2 | Report made after 24 h expiry *during* an in-flight delete can lose evidence | Low | v2: window limited to post-commit; if the object survives it is preserved instead; otherwise reported as unavailable, never as preserved |
 | F3 | Signed-URL expiry not provable on the emulator | Medium until verified | Verification item V2 on real R2 |
-| F4 | R2 has no hard billing cap | Medium (financial) | Application thresholds (PRD §14.12) in Phase 4 |
+| F4 | R2 has no hard billing cap | Medium (financial) | v2: admission gate with projected-usage reservation (7/8/9 GB), fails closed (POC-tested) |
 | F5 | LiveKit Cloud stores/processes media outside India by default (assumed; unverified) | Legal | Founder/legal question Q8 |
 | F6 | `rtc-node` logs an FFI "AUDIO_CAPTURE ... server is not configured" error after room deletion | Info | Test-harness noise; no data exposure |
+| F7 | Egress (RoomComposite audio-only) never becomes ACTIVE with zero published tracks, so a "mic restricted until ACTIVE" gate deadlocks | Design | Subscription gate implemented and tested; founder to accept (DECISIONS D-009) |
+| F8 | With the subscription gate, microphones are captured into the recording during the waiting state (after both consents) | Privacy/UX | Consent copy should say recording starts on connection; legal review |
+| F9 | Consecutive provider (DeleteRoom) failures delay termination beyond the 5 s p99 target (7.2–7.4 s locally with 2 failures) | Reliability | Billing unaffected (accrual stops at request time); escalation after 5 attempts; measure on hosted (H1) |
 
 ## 4. Secrets handling
 - `.env.example` holds placeholders only. `.gitignore` blocks `.env*`, keys, service-account files and audio files.

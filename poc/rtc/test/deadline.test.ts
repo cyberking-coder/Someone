@@ -1,7 +1,8 @@
 /**
- * End-to-end server-authoritative expiry (PRD §13.4–13.5):
- *   LiveKit webhooks -> Postgres timer state -> pg_cron (2 s) claim -> NOTIFY ->
- *   enforcer -> DeleteRoom -> participants disconnected -> reconciliation.
+ * End-to-end server-authoritative expiry (PRD §13.4–13.5, D-002 v2):
+ *   LiveKit webhooks -> Postgres timer state -> pg_cron (2 s) -> ENDING + durable
+ *   termination job -> NOTIFY -> enforcer claims job (lease) -> DeleteRoom (outside any
+ *   transaction) -> confirm / fail+retry -> participants disconnected.
  *
  * Requires: local LiveKit (poc/livekit/livekit-dev.yaml), Postgres with pg_cron
  * and poc/sql/*.sql applied. Synthetic audio only.
@@ -11,13 +12,13 @@ import assert from 'node:assert/strict';
 import { randomUUID } from 'node:crypto';
 import pg from 'pg';
 import { dispose } from '@livekit/rtc-node';
-import { configFromEnv, createSessionRoom, issueAudioToken, roomNameForSession, terminateSessionRoom } from '../src/livekit.ts';
+import { configFromEnv, createSessionRoom, issueAudioToken, roomNameForSession, roomService, terminateSessionRoom } from '../src/livekit.ts';
 import { SyntheticParticipant, waitFor } from '../src/participant.ts';
 import { WebhookSink, type ReceivedEvent } from '../src/webhook.ts';
 
 const cfg = configFromEnv();
 const sink = new WebhookSink(cfg.apiKey, cfg.apiSecret);
-const db = new pg.Client({
+const db = new pg.Pool({ max: 16,
   host: '127.0.0.1', user: process.env.PGUSER ?? 'someone_poc',
   password: process.env.PGPASSWORD ?? 'poc-local-only', database: process.env.PGDATABASE ?? 'someone_poc',
 });
@@ -29,40 +30,59 @@ const sessionByRoom = new Map<string, string>();
 const present = new Map<string, Set<string>>();
 const terminatedAt = new Map<string, number>();
 const people: SyntheticParticipant[] = [];
+const row = async (sid: string) => (await db.query('select * from poc.sessions where id=$1', [sid])).rows[0];
 
-/** Webhook -> timer state. Both participants present (+ recording ready) opens a segment. */
+/** Webhook -> timer state (each join/leave is one idempotent event). */
 async function onWebhook(e: ReceivedEvent) {
   const sid = e.room && sessionByRoom.get(e.room);
   if (!sid || !e.identity) return;
-  const set = present.get(sid) ?? new Set();
-  present.set(sid, set);
   const occurred = new Date(e.createdAt * 1000);
   if (e.event === 'participant_joined') {
-    set.add(e.identity);
-    // Recording readiness is asserted true here; Egress gating is exercised in egress.test.ts.
-    if (set.size === 2) await db.query('select poc.on_connected($1,$2,$3)', [sid, e.id, occurred]);
+    await db.query('select poc.on_connected($1,$2,$3)', [sid, e.id, occurred]);
+    // Recording readiness: the media gate itself is exercised in gate.test.ts. Here the
+    // backend's EGRESS_ACTIVE signal is simulated once both participants are present.
+    const r = await row(sid);
+    if (r.participants_present === 2 && !r.recording_ready) await db.query('select poc.on_recording_ready($1,$2,now())', [sid, 'rec-' + sid]);
   } else if (e.event === 'participant_left') {
-    const wasBoth = set.size === 2;
-    set.delete(e.identity);
-    if (wasBoth) await db.query('select poc.on_disconnected($1,$2,$3)', [sid, e.id, occurred]);
+    await db.query('select poc.on_disconnected($1,$2,$3)', [sid, e.id, occurred]);
   }
 }
 
+/** Sessions whose DeleteRoom should fail N times (provider outage simulation). */
+const failDeleteRoom = new Map<string, number>();
+let enforcing = false;
+async function runEnforcer() {
+  if (enforcing) return;
+  enforcing = true;
+  try {
+    for (;;) {
+      const { rows: jobs } = await db.query(`select * from poc.claim_termination_jobs('local-enforcer', 50, 30)`);
+      if (jobs.length === 0) return;
+      await Promise.all(jobs.map(async (j) => {
+        try {
+          const left = failDeleteRoom.get(j.session_id) ?? 0;
+          if (left > 0) { failDeleteRoom.set(j.session_id, left - 1); throw new Error('simulated provider 503'); }
+          try { await terminateSessionRoom(cfg, j.session_id); } catch (e: any) {
+            if (!/not found|does not exist|404/i.test(String(e?.message ?? e))) throw e; // already gone == success
+          }
+          terminatedAt.set(j.session_id, Date.now());
+          await db.query('select poc.confirm_termination($1,$2)', [j.job_id, j.lease_token]);
+        } catch (e) {
+          await db.query('select poc.fail_termination($1,$2,$3)', [j.job_id, j.lease_token, String((e as Error).message)]);
+        }
+      }));
+    }
+  } finally { enforcing = false; }
+}
+
 before(async () => {
-  await db.connect();
+  await db.query('select 1');
   await listenDb.connect();
   await sink.start();
   sink.onEvent((e) => void onWebhook(e).catch((err) => console.error('webhook handler', err)));
-  // Enforcer: reacts to pg_cron claims.
-  await listenDb.query('listen session_deadline');
-  listenDb.on('notification', async (n) => {
-    const { session_id } = JSON.parse(n.payload!);
-    try {
-      await terminateSessionRoom(cfg, session_id);
-    } catch { /* room may already be gone; reconciliation still runs */ }
-    terminatedAt.set(session_id, Date.now());
-    await db.query('select poc.complete_session($1)', [session_id]);
-  });
+  // Enforcer: woken by the pg_cron sweeper (pg_net -> Edge Function in production).
+  await listenDb.query('listen termination_jobs');
+  listenDb.on('notification', () => void runEnforcer().catch((err) => console.error('enforcer', err)));
   await db.query(`select cron.unschedule(jobid) from cron.job where jobname='poc-deadline-sweeper'`);
   await db.query(`select cron.schedule('poc-deadline-sweeper', '2 seconds', 'select poc.sweep_due_sessions()')`);
 });
@@ -91,7 +111,6 @@ async function startSession(allowedSeconds: number) {
   return { sid, c, l, ids };
 }
 
-const row = async (sid: string) => (await db.query('select * from poc.sessions where id=$1', [sid])).rows[0];
 
 test('session is terminated server-side at its deadline without any client cooperation', async (t) => {
   const { sid, c, l } = await startSession(8);
@@ -111,6 +130,7 @@ test('session is terminated server-side at its deadline without any client coope
   assert.equal(done.state, 'COMPLETED');
   assert.equal(done.termination_reason, 'ALLOWED_TIME_ELAPSED');
   assert.equal(done.delivered_seconds, 8, 'delivered seconds capped at allowed');
+  assert.ok(done.termination_requested_at && done.termination_confirmed_at, 'requested and confirmed timestamps recorded');
 });
 
 test('disconnect pauses delivered time; reconnect resumes and extends deadline', async (t) => {
@@ -136,11 +156,11 @@ test('disconnect pauses delivered time; reconnect resumes and extends deadline',
   await waitFor(() => terminatedAt.has(sid), 5000, 'enforcer ran');
   await new Promise((r) => setTimeout(r, 300));
   const done = await row(sid);
-  t.diagnostic(`wall clock from ACTIVE to termination=${wallS.toFixed(1)} s; delivered=${done.delivered_seconds}s; grace_used=${done.grace_used_seconds}s`);
+  t.diagnostic(`wall clock from ACTIVE to termination=${wallS.toFixed(1)} s; delivered=${done.delivered_seconds}s; total_reconnect=${done.total_reconnect_seconds}s`);
   assert.equal(done.state, 'COMPLETED');
   assert.equal(done.delivered_seconds, allowed, 'customer receives full allowed time');
   assert.ok(wallS >= allowed + 3.5, 'outage time was not counted against the customer');
-  assert.ok(done.grace_used_seconds >= 4 && done.grace_used_seconds <= 6);
+  assert.ok(done.total_reconnect_seconds >= 4 && done.total_reconnect_seconds <= 6);
   const segs = (await db.query('select count(*)::int n from poc.session_segments where session_id=$1', [sid])).rows[0].n;
   assert.equal(segs, 2, 'two connected segments recorded');
 });
@@ -151,7 +171,67 @@ test('duplicate / replayed webhook does not double-open a segment', async () => 
   const evId = `EV_replay_${randomUUID()}`; // provider event ids are globally unique
   await db.query('select poc.on_connected($1,$2,now())', [sid, evId]);
   await db.query('select poc.on_connected($1,$2,now())', [sid, evId]);
-  const n = (await db.query('select count(*)::int n from poc.session_segments where session_id=$1', [sid])).rows[0].n;
-  assert.equal(n, 1);
+  assert.equal((await row(sid)).participants_present, 1, 'replayed join not double-counted');
   await db.query(`update poc.sessions set state='CANCELLED' where id=$1`, [sid]);
+});
+
+test('provider outage: DeleteRoom fails twice, durable job retries with backoff and still terminates', async (t) => {
+  const { sid, c, l } = await startSession(6);
+  failDeleteRoom.set(sid, 2);
+  const t0 = Date.now();
+  while ((await row(sid)).state !== 'ACTIVE') { if (Date.now() - t0 > 10000) throw new Error('never ACTIVE'); await new Promise((r) => setTimeout(r, 50)); }
+  const { deadline_at } = await row(sid);
+  await waitFor(() => c.disconnectedAt !== undefined && l.disconnectedAt !== undefined, 30000, 'disconnect after retries');
+  const lateMs = Math.max(c.disconnectedAt!, l.disconnectedAt!) - new Date(deadline_at).getTime();
+  await waitFor(() => terminatedAt.has(sid), 5000, 'confirmed');
+  await new Promise((r) => setTimeout(r, 300));
+  const done = await row(sid);
+  const job = (await db.query('select * from poc.termination_jobs where session_id=$1', [sid])).rows[0];
+  t.diagnostic(`2 injected failures -> terminated ${lateMs} ms after deadline in ${job.attempts} attempts`);
+  assert.equal(job.status, 'CONFIRMED');
+  assert.equal(job.attempts, 3);
+  assert.equal(done.state, 'COMPLETED');
+  assert.equal(done.delivered_seconds, 6, 'billing unaffected by late termination');
+  assert.ok(lateMs < 10000, 'not an incident (>10 s)');
+});
+
+test('reconciliation: a room still listed for a COMPLETED session is deleted', async () => {
+  const { rows } = await db.query(`insert into poc.sessions(state, allowed_seconds) values ('COMPLETED',60) returning id`);
+  const sid = rows[0].id;
+  await createSessionRoom(cfg, sid); // orphan, e.g. recreated by a stale client before DeleteRoom
+  const live = (await roomService(cfg).listRooms()).map((r) => r.name).filter((n) => n.startsWith('session_')).map((n) => n.slice(8));
+  const n = (await db.query('select poc.reconcile_terminations($1::uuid[]) n', [live])).rows[0].n;
+  assert.ok(n >= 1);
+  await runEnforcer();
+  const still = (await roomService(cfg).listRooms()).some((r) => r.name === roomNameForSession(sid));
+  assert.equal(still, false, 'orphan room removed');
+});
+
+test('local lateness distribution: 200 sessions, staggered deadlines (NOT the hosted acceptance test)', { timeout: 180_000 }, async (t) => {
+  const N = 200;
+  const sids: string[] = [];
+  for (let i = 0; i < N; i++) {
+    const allowed = 5 + (i % 40); // deadlines spread over 5-44 s (rooms' emptyTimeout is 60 s)
+    const { rows } = await db.query(`insert into poc.sessions(state, allowed_seconds) values ('READY',$1) returning id`, [allowed]);
+    const sid = rows[0].id; sids.push(sid);
+    await createSessionRoom(cfg, sid);
+    // presence + recording readiness via the same SQL entry points the webhooks use
+    await db.query(`select poc.on_connected($1, $2, now()), poc.on_connected($1, $3, now()), poc.on_recording_ready($1, $4, now())`,
+      [sid, 'a-' + sid, 'b-' + sid, 'r-' + sid]);
+  }
+  await waitFor(() => sids.every((s) => terminatedAt.has(s)), 120_000, 'all 200 terminated', 250);
+  const { rows } = await db.query(
+    `select id, termination_requested_at, termination_confirmed_at, state,
+            extract(epoch from (select connected_at from poc.session_segments g where g.session_id = s.id order by connected_at limit 1)) * 1000
+              + allowed_seconds * 1000 as deadline_ms
+       from poc.sessions s where id = any($1)`, [sids]);
+  const late = rows.map((r) => terminatedAt.get(r.id)! - Number(r.deadline_ms)).sort((a, b) => a - b);
+  const pct = (p: number) => late[Math.min(late.length - 1, Math.ceil((p / 100) * late.length) - 1)];
+  const stats = { n: late.length, minMs: late[0], p50Ms: pct(50), p95Ms: pct(95), p99Ms: pct(99), maxMs: late.at(-1), over10s: late.filter((x) => x > 10000).length, early: late.filter((x) => x < -50).length };
+  t.diagnostic(JSON.stringify(stats));
+  try { (await import('node:fs')).writeFileSync(new URL('../../results/deadline-200-local.json', import.meta.url), JSON.stringify(stats, null, 2)); } catch { /* optional */ }
+  assert.ok(rows.every((r) => r.state === 'COMPLETED'));
+  assert.equal(stats.early, 0, 'never terminated before the deadline');
+  const live = (await roomService(cfg).listRooms()).map((r) => r.name);
+  assert.ok(sids.every((s) => !live.includes(roomNameForSession(s))), 'every room is gone');
 });

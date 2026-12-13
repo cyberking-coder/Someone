@@ -2,8 +2,124 @@
 
 | Phase | Status | Founder approval |
 |---|---|---|
-| 0 — Repository and feasibility | **Complete locally; 7 real-vendor checks pending (V1–V7)** | **Awaiting** |
-| 1–8 | Not started (blocked on Phase 0 approval) | — |
+| 0 — Repository and feasibility | **v2 safeguards complete locally.** Hosted verification (V1–V7, H1–H5) **blocked: no dev credentials yet** | Decision PRD v2.0 **approved 2026-12-13**. Phase 0 completion review: **awaiting** |
+| 1–8 | Not started. Phase 1 must not begin until Phase 0 completion is reviewed and approved | — |
+
+---
+
+# Phase 0 v2 addendum (2026-12-13): Founder Decision PRD v2.0
+
+## v2-1. What was done
+Founder Decision PRD v2.0 was approved on 2026-12-13 and recorded in `FOUNDER_DECISIONS_V2.md`
+(verbatim), `DECISIONS.md` (register with dates) and the `PRD.md` amendment notes. Every local
+safeguard v2.0 requires was implemented and tested on top of the working v1 POC. Nothing was
+restarted or discarded: the v1 results below are kept, and the v1 SQL designs are in git history.
+**No vendor account, hosted resource or spend was created** (D-013: needs authorisation and
+credentials).
+
+| Decision | Implemented | Tested locally | Hosted verification |
+|---|---|---|---|
+| D-002 durable termination jobs, retry/backoff, escalation, reconciliation, state_version, required fields | ✅ | ✅ pgTAP 51/51, e2e 6/6, 200-session lateness | 🟥 H1 (200 hosted tests) |
+| D-005 fencing, leases, commit trigger, atomic report + hold, audit | ✅ | ✅ pgTAP 65/65, 10,000 races × 4 runs | 🟥 V6 |
+| D-007 HMAC v2, key ID and rotation, durable nonces | ✅ | ✅ vitest 22/22, pgTAP 8/8, nonce concurrency | 🟥 V6 |
+| D-008 token issuance checks, one live session per participant | ✅ | ✅ pgTAP 16/16; local no-rejoin after DeleteRoom | 🟥 H2 (mandatory Cloud proof) |
+| D-009 media gate | ✅ subscription gate (**F7**) | ✅ 3/3 × 3 runs | 🟥 H3 |
+| D-011 consent, decline, withdrawal | ✅ (SQL) | ✅ | UI in Phase 3; legal review |
+| D-012 half-up split, reversal ledger | ✅ | ✅ table exact; exhaustive 0–₹2,000 | n/a |
+| D-015/D-018/D-019 admission gate (storage reservation, LiveKit %, hours, concurrency, trials) | ✅ | ✅ pgTAP 46/46 | Needs verified LiveKit allowance |
+| D-016 interruption: revoke, pause, one recovery, gaps, incident, PARTIAL | ✅ | ✅ (media + SQL) | 🟥 H3 |
+| D-017 custody fields, verified copy, MFA + case playback gate, access log | ✅ (SQL) | ✅ | 🟥 V2 |
+| D-003 30-conversation speech test | — | — | 🟥 H4 (**founder**: real speakers and devices) |
+
+## v2-2. Measurements
+- **D-009 subscription gate (3 runs):**
+  - Before the grant, neither peer decoded any audio frames, even with a client-forced
+    subscription.
+  - Egress became ACTIVE in 858–1,049 ms; mutual audio followed 52–54 ms after the grant.
+  - The recording already held audio from before the grant (about −12 dB).
+  - On interruption, listening was revoked 70–79 ms after the stop, and the last peer audio
+    arrived 115–133 ms after the failure.
+  - Recovery took 1.016–1.032 s.
+- **F7:** with zero published tracks, Egress stayed in `EGRESS_STARTING` for more than 15 s
+  (15,574–15,646 ms observed), reproducibly.
+- **D-002, local (no pg_net/Edge):**
+  - 200 sessions: p50 1.01 s, p95 1.92 s, p99 2.00 s, max 2.02 s. None early, none > 10 s.
+  - Two-party sessions with real media: 0.27–0.31 s late.
+  - **2 injected DeleteRoom failures → 7.2–7.4 s** (F9).
+- **D-005, regression run** (`poc/results/recording-race-report.json`): 10,000 races in 28.0 s
+  ended as 5,044 DELETED and 4,956 PRESERVATION_PENDING, with 5,147 deletes issued.
+  - **Failures injected:** 161 crashes after claim, 130 after commit and 109 after delete; 109
+    stalls past the lease; 163 R2 delete errors.
+  - **Recovery paths:** 390 RESUME and 8 VERIFY_ONLY reclaims, plus 159 RETRYs.
+  - **Fence and lease rejections:** 32 STALE_FENCE and 79 LEASE_EXPIRED confirms were refused.
+  - **Reports:** 8 initial holds came back `EVIDENCE_MAY_BE_UNAVAILABLE`, all later resolved
+    truthfully: 6 preserved because the object survived, 2 reported as deleted. 297 replayed
+    reports were harmless.
+  - **Result:** 0 invariant violations.
+- **Cloudflare cron duration limit:** 15 min, verified from Cloudflare's docs source. That is below
+  the 960 s commit lease.
+
+## v2-3. Tests failed during this work (all disclosed)
+1. **gate.test.ts, first design: 2/2 failed.** The "microphone restricted until EGRESS_ACTIVE"
+   gate deadlocks because Egress never becomes ACTIVE without a track. This is **finding F7**.
+   It was redesigned as the subscription gate the decision allows, which passes 3/3 × 3 runs. The
+   founder needs to accept it.
+2. **recording_lifecycle pgTAP, first run.** Two test bugs: the expected claim count was 10 when
+   the correct figure is 9, and a random reporter ID correctly tripped the idempotency-key guard.
+   There was also **one real SQL bug**, a missing enum cast in `mark_uploaded`, now fixed.
+3. **session_deadline pgTAP, first run: 2 failures, a real logic bug.** The first joiner left the
+   state at READY instead of CONNECTING. Fixed.
+4. **db-race v2:**
+   - (a) Two reporters shared an idempotency key across different reporter IDs. The SQL correctly
+     refused it, so this was a test bug.
+   - (b) The invariant ignored RESUME deletes, which run under a newer fence. Test bug.
+   - (c) **One 10,000-race run failed the audit-count check** (5,140 vs 6,490). Rows left behind
+     by earlier aborted runs, with expired leases, were re-claimed by the new run. This was a
+     test-isolation bug: `seed()` now retires leftovers and asserts it claims only its own rows.
+     The next 4 full runs passed, including the regression run.
+5. **pilot_controls pgTAP: 1 failure, a test arithmetic error** (9,430 < 9,500). While reviewing
+   it I found a real gap: in-flight admissions were not counted in the LiveKit projection. Fixed,
+   with a new test.
+6. **Design gap found during review, before any failure:** a stale worker's late R2 delete cannot
+   be fenced. Fixed with the commit-lease bound plus a run budget (`RECORDING_LIFECYCLE.md` §3).
+7. **F9:** termination with 2 consecutive provider failures was 7.2–7.4 s late. That passes the
+   "< 10 s, not an incident" check but is above the 5 s p99 target.
+
+**Not run:** every hosted test (no credentials); the 30-conversation speech test (needs people);
+OSV-Scanner locally (`api.osv.dev` is blocked here, but it runs in CI).
+
+## v2-4. Files
+**Created:** `docs/{FOUNDER_DECISIONS_V2,RECORDING_LIFECYCLE,INFRASTRUCTURE_BUDGET,RELEASE_GATES}.md`,
+`poc/sql/{004_request_nonces,005_pilot_controls,006_rtc_token_policy}.sql`,
+`poc/sql/tests/{request_nonces,pilot_controls,rtc_token_policy}.test.sql`, `poc/rtc/test/gate.test.ts`,
+`poc/results/{gate-report,recording-race-report,deadline-200-local}.json`.
+**Modified:** `CLAUDE.md`, `docs/{PRD,DECISIONS,IMPLEMENTATION_PLAN,PROGRESS,SECURITY,TEST_CASES,VENDOR_COSTS,KNOWN_ISSUES,DEPLOYMENT}.md`,
+`poc/README.md`, `poc/sql/00{1,2,3}*.sql` and their tests, `poc/rtc/src/{livekit,participant}.ts`,
+`poc/rtc/test/{db-race,deadline}.test.ts`, `workers/recording-cleanup/{src/index.ts,src/signing.ts,test/cleanup.test.ts,wrangler.toml}`,
+`.github/workflows/phase0.yml`.
+
+## v2-5. Infrastructure usage
+**₹0.** No hosted usage. See `INFRASTRUCTURE_BUDGET.md` §2.
+
+## v2-6. Development credentials required (founder-owned, dev scope only, via secure env config; never pasted in chat)
+| For | Credential | Unblocks |
+|---|---|---|
+| Supabase dev project (Free) | Project URL, anon key; service-role key **only** as a function secret; DB connection for migrations | H1, V5 |
+| LiveKit Cloud dev project | `LIVEKIT_URL`, API key and secret; room auto-create disabled if offered; webhook to a dev Edge Function | V1, V3, V4, H1, H2, H3 |
+| Cloudflare | Account ID; R2 enabled; buckets `someone-call-recordings-dev` and `someone-safety-evidence-dev`; three scoped R2 tokens (Egress write to recordings only, evidence copier, evidence read for signing); Workers dev access (wrangler) | V1, V2, V6, H5 |
+| Worker ⇄ backend | `WORKER_BACKEND_SECRET` (≥ 32 bytes, generated, dev-only) and `WORKER_KEY_ID=dev-<label>` | V6 |
+| Plan facts | The LiveKit plan's monthly allowance, read from the founder's dashboard (entered via `set_pilot_setting`) | Any hosted admission (D-015 fails closed) |
+
+## v2-7. Blockers
+1. **No dev credentials or authorisation to configure hosted resources (D-013).** This blocks
+   V1–V7 and H1–H3, H5.
+2. **LiveKit Cloud pricing and allowance unverified** (`livekit.io` unreachable from here). The
+   admission gate refuses sessions until the allowance is entered.
+3. **H4:** the 30 speech conversations need real people and devices.
+4. **F7:** founder acceptance of the subscription media gate.
+5. Legal, business and remaining technical gates in `RELEASE_GATES.md`; none is passed.
+
+---
 
 ---
 

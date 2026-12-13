@@ -29,8 +29,9 @@ No paid plan has been activated and no vendor account has been created by engine
   does **not** apply to Infrequent Access. Egress is free. DeleteObject is free.
 - Paid (Standard): $0.015/GB-month, $4.50 per million Class A, $0.36 per million Class B.
 - Sources: <https://developers.cloudflare.com/r2/pricing/>, <https://www.cloudflare.com/en-in/rates/>
-- **No hard billing cap.** PRD §14.12 application thresholds (7 GB warn, 9 GB critical, hard stop on
-  new recorded bookings) are therefore mandatory.
+- **No hard billing cap.** The D-015 application thresholds (7 GB warning, 8 GB critical, stop new
+  recorded sessions at a *projected* 9 GB) are therefore mandatory. They are implemented in
+  `poc/sql/005_pilot_controls.sql`.
 
 **Projection from Phase 0 measurements** (composite, 32 kbps stereo ≈ 14.9 MB/recorded hour, 24 h retention):
 | Recorded hours/day | Peak stored (normal recordings) | % of 10 GB free |
@@ -48,7 +49,9 @@ recording costs a handful of writes (multipart part count depends on Egress), we
 - Source: <https://developers.cloudflare.com/workers/platform/limits/>
 - Design impact: the cleanup Worker caps itself at **12 jobs per run** (1 + 4 × 12 = 49 subrequests),
   about 3,456 deletions/day at a 5-minute cadence. Batch confirm/complete endpoints would raise this
-  if needed. Sources disagree on Free-plan cron wall time; re-verify.
+  if needed. **Cron Trigger duration limit: 15 min** (Free and Paid). Verified 2026-12-13 from Cloudflare's
+  docs source (`cloudflare/cloudflare-docs` `src/content/docs/workers/platform/limits.mdx` @ `fdfea8bce2d2`).
+  The legacy Bundled plan has no limit.
 
 ### Supabase ✅ (limits) / ❓ (paid pricing)
 - Free: 2 active projects, 500 MB database per project, 500k Edge Function invocations/month
@@ -91,4 +94,5 @@ Sentry, GitHub Actions minutes. To be verified before Phase 1 setup (Pages, Acti
 (FCM) and before store submission. **No figure is assumed here.**
 
 ## Phase 0 expenditure
-**₹0.** All work used local open-source software in the cloud development container.
+**₹0** (2026-12-12 to 2026-12-13). All work used local open-source software in the cloud development
+container. No vendor account was created. See `INFRASTRUCTURE_BUDGET.md` for the D-015 guards.
