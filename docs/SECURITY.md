@@ -54,6 +54,24 @@ Phase 0 probe, not yet in production code) or **[Planned]**.
 - **[POC-tested]** Ledger entries and transactions are append-only (trigger); each transaction is
   balanced at commit.
 
+## 2b. Controls added in Phase 1 (tested locally)
+| Control | Evidence |
+|---|---|
+| RLS default-deny on every exposed table; roles only from `role_assignments` | `rls_matrix.test.sql` (anon, customer, listener, each admin role) |
+| Exact allow-list of functions callable by `anon` and `authenticated` | `rls_matrix.test.sql` set_eq tests |
+| `service_role` has no table privileges | E2E asserts insert into `role_assignments` is refused |
+| Admin = active + admin role + AAL2 TOTP, enforced in SQL | pgTAP + E2E + browser smoke |
+| Metadata role claims ignored (forged `app_metadata`) | pgTAP + E2E |
+| No account enumeration in registration and sign-in messages | E2E (same 202 for duplicates), smoke (generic sign-in error) |
+| DOB ≥ 18 enforced server-side twice (function + DB trigger) | E2E: direct GoTrue signup with underage DOB creates no user |
+| Suspension revokes sessions and refresh tokens | E2E |
+| Every admin change requires a reason and writes an audit row with request ID | pgTAP + E2E + smoke |
+| Clients refuse service-role keys in config (Flutter, admin) | Unit tests |
+| Responses use the envelope; raw DB errors never returned or shown | Deno + Vitest unit tests |
+| Logger redacts sensitive keys (passwords, OTPs, tokens, phone, DOB, URLs, content, bank details) and JWT- or email-shaped values anywhere | Deno unit tests |
+| Admin CSP, no-referrer, frame-ancestors none, no `dangerouslySetInnerHTML` (lint rule); stored markup rendered inert | `public/_headers`, ESLint, Vitest XSS test |
+| Fake providers refused outside local/test/development | Deno unit tests |
+
 ## 3. Findings and residual risks from Phase 0
 | # | Finding | Severity | Status |
 |---|---|---|---|
@@ -66,6 +84,9 @@ Phase 0 probe, not yet in production code) or **[Planned]**.
 | F7 | Egress (RoomComposite audio-only) never becomes ACTIVE with zero published tracks, so a "mic restricted until ACTIVE" gate deadlocks | Design | Subscription gate implemented and tested; founder to accept (DECISIONS D-009) |
 | F8 | With the subscription gate, microphones are captured into the recording during the waiting state (after both consents) | Privacy/UX | Consent copy should say recording starts on connection; legal review |
 | F9 | Consecutive provider (DeleteRoom) failures delay termination beyond the 5 s p99 target (7.2–7.4 s locally with 2 failures) | Reliability | Billing unaffected (accrual stops at request time); escalation after 5 attempts; measure on hosted (H1) |
+| F10 | Supabase default privileges granted EXECUTE on new functions to `anon`/`authenticated` (e.g. `get_my_account`, `rate_limit_hit`, `idempotency_begin`) | High (found in Phase 1 before any deployment) | **Fixed**: revoke-all then explicit grants; pgTAP allow-list prevents regression |
+| F11 | Rate-limit client IP is the first `X-Forwarded-For` entry; spoofable | Medium | Email limit (3/h) and GoTrue limits still apply; verify the trusted header on the hosted gateway before launch |
+| F12 | Local gateway adds permissive CORS, hiding the function's allow-list | Low (local only) | Unit-tested; verify on hosted (K14) |
 
 ## 4. Secrets handling
 - `.env.example` holds placeholders only. `.gitignore` blocks `.env*`, keys, service-account files and audio files.
@@ -80,7 +101,7 @@ Never log passwords, OTPs, access/refresh tokens, payment credentials, conversat
 identity documents, recording/object URLs, object keys, R2 credentials. Log UUIDs and error codes only.
 
 ## 6. Planned (later phases)
-RLS matrix tests (P1), admin MFA AAL2 (P1), rate limiting (P1), Razorpay signature/webhook
+Razorpay signature/webhook
 verification (P5), ZAP scan (P7), backup and restore drill (P7), incident response and CERT-In
 reporting procedure (legal review, P8). E2E encryption is **not** claimed (SFU + server-side
 recording are incompatible with E2EE).

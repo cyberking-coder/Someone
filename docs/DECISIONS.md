@@ -249,6 +249,26 @@ only by `founder` / `super_admin`, and every attempt is audited. The trial compe
 ## D-020 — Release gates
 **Approved 2026-12-13.** See `docs/RELEASE_GATES.md`. No gate is passed yet.
 
+## D-021 — Phase 1 engineering choices (2026-12-13, within the fixed stack; no spend)
+| # | Choice | Reason |
+|---|---|---|
+| a | `service_role` has **no table privileges**, only named server-state RPCs | A leaked service key can't read or rewrite tables directly; owner operations are migrations only |
+| b | All functions revoked from `public`/`anon`/`authenticated`/`service_role`, then granted one by one; pgTAP asserts the exact allow-list | Supabase default privileges otherwise grant execute broadly (found by tests) |
+| c | Sensitive helpers live in schema `private`, not exposed by the API; `auto_expose_new_tables = false` | Default-deny |
+| d | DOB and suspension reason are not client-readable (column grants) | Data minimisation |
+| e | Age is computed on the **IST calendar day** in the DB trigger and in `auth-register` | Same answer on both paths; device clocks not used |
+| f | Admin session in `sessionStorage` (closes with the tab), PKCE; mobile tokens in `flutter_secure_storage` | Shorter exposure on shared admin machines |
+| g | Admin requires AAL2 TOTP checked **in the database** (`private.is_admin`), not only in the UI | UI checks are bypassable |
+| h | TypeScript pinned to 6.0.3 | typescript-eslint 8.75 supports < 6.1 |
+| i | Deno `nodeModulesDir: "manual"` with a committed `deno.lock` | Local edge runtime can't reach npm through the sandbox proxy; also gives reproducible installs |
+| j | Generated Freezed/JSON files are committed; CI regenerates and requires an identical result | Reviewable diffs, no stale code |
+| k | Every third-party GitHub Action pinned to a full commit SHA; Go tools pinned to versions | Supply-chain hygiene |
+| l | Policy texts in `docs/legal/*_DRAFT.md` are labelled "NOT LEGAL TEXT. NOT APPROVED"; seed stores their SHA-256 and CI checks it | No fabricated legal approval; tamper evidence |
+
+## D-022 — App identifier (OPEN, founder)
+`app.someone.someone` is a placeholder for the Android applicationId and iOS bundle ID. It is hard
+to change after store or Firebase registration. Founder to choose the final identifier.
+
 ---
 
 ## Founder questions (resolved 2026-12-13)
@@ -268,5 +288,7 @@ only by `founder` / `super_admin`, and every attempt is audited. The trial compe
 2. **D-013:** authorise dev account setup and supply the dev credentials listed in `PROGRESS.md`.
 3. **D-003:** run or arrange the 30-conversation intelligibility test.
 4. **D-019:** approve a trial compensation budget before any pilot.
-5. **D-002 finding:** consecutive provider failures can push termination past 5 s (measured 7.2–7.4 s
+5. **D-022:** choose the final app identifier.
+6. **Phase 1:** review and approve before Phase 2 starts.
+7. **D-002 finding:** consecutive provider failures can push termination past 5 s (measured 7.2–7.4 s
    locally). Decide whether a faster retry cadence is wanted. It costs more Edge invocations.

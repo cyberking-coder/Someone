@@ -1,0 +1,128 @@
+# Phase 1 CI: application foundation. Everything runs against a local, throwaway Supabase stack
+# with fake providers and synthetic data only. No hosted resources, no secrets.
+name: phase1
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  FLUTTER_VERSION: 3.50.3
+  DENO_VERSION: 2.9.9
+  SUPABASE_CLI_VERSION: 3.6.0
+  SUPABASE_TELEMETRY_DISABLED: '1'
+
+jobs:
+  mobile:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: apps/mobile } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: subosito/flutter-action@1a449444c387b1966244ae4d4f8c696479add0b2 # v2
+        with: { flutter-version: '${{ env.FLUTTER_VERSION }}', channel: stable, cache: true }
+      - run: flutter --disable-analytics
+      - run: flutter pub get --enforce-lockfile
+      - name: Generated code is up to date
+        run: |
+          dart run build_runner build -d
+          git diff --exit-code -- lib
+      - name: Format (hand-written files; generated files must match build_runner byte-for-byte)
+        run: dart format --output=none --set-exit-if-changed $(find lib test -name '*.dart' ! -name '*.g.dart' ! -name '*.freezed.dart')
+      - run: flutter analyze
+      - run: flutter test
+
+  admin:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: apps/admin } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/admin/package-lock.json }
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+  functions-unit:
+    runs-on: ubuntu-24.04
+    defaults: { run: { working-directory: supabase/functions } }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with: { deno-version: '${{ env.DENO_VERSION }}' }
+      - run: deno install --frozen
+      - run: deno fmt --check
+      - run: deno lint
+      - run: deno check */index.ts
+      - run: deno test --allow-env --no-prompt tests/*.test.ts
+
+  stack:
+    # Migrations, RLS matrix (pgTAP), end-to-end auth flows and the admin browser smoke test.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: supabase/setup-cli@689adcfb80d947100a1eab127289b97d1fb07b13 # v3.2.0
+        with: { version: '${{ env.SUPABASE_CLI_VERSION }}' }
+      - uses: denoland/setup-deno@22d081ff2d3a40755e97629de92e3bcbfa7cf2ed # v2.0.5
+        with: { deno-version: '${{ env.DENO_VERSION }}' }
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with: { node-version: 22, cache: npm, cache-dependency-path: apps/admin/package-lock.json }
+      - name: Tools
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq postgresql-client libtap-parser-sourcehandler-pgtap-perl
+      - name: Policy draft hashes match seed
+        run: scripts/check-policy-hashes.sh
+      - name: Function dependencies + local fake-provider env
+        working-directory: supabase/functions
+        run: |
+          deno install --frozen
+          cp .env.example .env
+      - name: Start local stack (applies migrations + seed)
+        run: supabase start -x studio,imgproxy,vector,logflare,supavisor,postgres-meta,realtime,storage-api
+      - name: Migrations re-apply cleanly
+        run: supabase db reset
+      - name: pgTAP (RLS matrix, registration, lifecycle)
+        env: { PGHOST: 127.0.0.1, PGPORT: '54322', PGUSER: postgres, PGPASSWORD: postgres, PGDATABASE: postgres }
+        run: |
+          psql -qc 'create extension if not exists pgtap with schema extensions'
+          pg_prove supabase/tests/database/*.test.sql
+      - name: End-to-end auth (Edge Functions + GoTrue + Mailpit)
+        run: scripts/test-integration.sh
+      - name: Admin browser smoke test
+        run: |
+          (cd apps/admin && npm ci)
+          npm install --no-save --prefix "$RUNNER_TEMP/pw" playwright@1.63.0
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+          NODE_PATH="$RUNNER_TEMP/pw/node_modules" SMOKE_SCREENSHOT="$RUNNER_TEMP/smoke.png" scripts/test-admin-smoke.sh
+      - name: Stop stack
+        if: always()
+        run: supabase stop --no-backup
+
+  secret-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with: { fetch-depth: 0 }
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version: 'stable' }
+      - name: gitleaks
+        run: |
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          "$(go env GOPATH)/bin/gitleaks" git . --no-banner -c .gitleaks.toml --redact
+
+  dependency-scan:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with: { go-version: 'stable' }
+      - name: osv-scanner
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.3.8
+          "$(go env GOPATH)/bin/osv-scanner" scan source \
+            --lockfile=apps/admin/package-lock.json \
+            --lockfile=apps/mobile/pubspec.lock

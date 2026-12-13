@@ -57,7 +57,14 @@ ported into `supabase/`, `apps/` and `workers/` in later phases.
 - Toolchain notes and every Phase 0 command: `poc/README.md`.
 - pgTAP: `pg_prove poc/sql/tests/*.test.sql` (after applying `poc/sql/0*.sql` in order).
 - Worker: `cd workers/recording-cleanup && npm test && npm run typecheck`.
-- Secret scan: `gitleaks detect --source . --no-banner`.
+- Phase 1 local stack: `supabase start` (needs `supabase/functions/.env` from `.env.example` and
+  `deno install` in `supabase/functions`). Status/keys: `supabase status -o env` (never print keys).
+- App pgTAP: `pg_prove supabase/tests/database/*.test.sql` (PG on 127.0.0.1:54322).
+- Functions: `cd supabase/functions && deno fmt --check && deno lint && deno test --allow-env --no-prompt tests/*.test.ts`.
+- E2E: `scripts/test-integration.sh`; admin browser smoke: `scripts/test-admin-smoke.sh`.
+- Mobile: `cd apps/mobile && flutter analyze && flutter test` (regen: `dart run build_runner build -d`).
+- Admin: `cd apps/admin && npm run lint && npm run typecheck && npm test && npm run build`.
+- Secret scan: `gitleaks dir . -c .gitleaks.toml` (CI: `gitleaks git`).
 
 ## Style
 - Feature-first folders; in Flutter separate presentation / domain / data. No DB queries,

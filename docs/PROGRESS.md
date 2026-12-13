@@ -2,6 +2,120 @@
 
 | Phase | Status | Founder approval |
 |---|---|---|
+| 0 — Repository and feasibility | v2 safeguards complete locally. Hosted verification (V1–V7, H1–H5) **blocked: no dev credentials yet** | **Approved 2026-12-13** ("approved, start phase 1") |
+| 1 — Application foundation | **Complete locally; awaiting founder review.** All local exit criteria met (see below). CI result for the pushed commit is recorded in §P1-6 | **Awaiting** |
+| 2–8 | Not started. Phase 2 must not begin until Phase 1 is reviewed and approved | — |
+
+---
+
+# Phase 1 report (2026-12-13): Application foundation
+
+## P1-1. Phase completed
+Phase 1 (IMPLEMENTATION_PLAN.md), local scope only. Exit criteria:
+| Criterion | Status |
+|---|---|
+| Auth flows work end to end locally | **Tested.** Deno E2E 7/7 (API level) and admin browser smoke test 12/12 checks, both against the local Supabase stack with Mailpit |
+| RLS matrix green | **Tested.** pgTAP 129/129, including anon / customer / listener / every admin role, and allow-lists of callable functions |
+| CI green | Workflow `.github/workflows/phase1.yml` added. Result of the pushed run: see §P1-6 |
+
+Nothing was deployed. No vendor account, hosted project or paid resource was created. ₹0 spent.
+
+## P1-2. Files created
+| Area | Files |
+|---|---|
+| Database | `supabase/config.jsonc`, `supabase/migrations/20261214000100_foundation.sql`, `supabase/seed.sql`, `supabase/tests/helpers/setup.psql`, `supabase/tests/database/{auth_registration,rls_matrix,account_lifecycle}.test.sql` |
+| Edge Functions | `supabase/functions/_shared/*` (errors, log, config, http, auth, supabase, age, providers/registry), `auth-register`, `app-config`, `request-account-deletion`, `admin-action`, `tests/{shared,functions}.test.ts`, `tests/integration/auth_e2e.test.ts`, `deno.json`, `deno.lock`, `.env.example` |
+| Mobile | `apps/mobile/**` (Flutter app: config, theme tokens, secure session storage, API client, auth domain/data/presentation, router, customer shell, profile/settings, listener home, shared widgets, tests, bundled Inter + OFL) |
+| Admin | `apps/admin/**` (Vite/React/TS/Tailwind admin: config guard, envelope, services, AuthGate with MFA, layout, Overview, Customers, Settings (emergency switches), Audit Logs, unit tests, browser smoke test, `public/_headers`) |
+| Scripts | `scripts/test-integration.sh`, `scripts/test-admin-smoke.sh`, `scripts/check-policy-hashes.sh`, `scripts/bootstrap-super-admin.sql` |
+| Docs | `docs/legal/TERMS_DRAFT.md`, `docs/legal/PRIVACY_DRAFT.md` (placeholders, **not legal text, not approved**) |
+| CI | `.github/workflows/phase1.yml` |
+
+## P1-3. Files modified
+`.github/workflows/phase0.yml` (actions pinned to commit SHAs, tool versions pinned), `.gitleaks.toml`
+(exact synthetic fixtures allow-listed), `.env.example`, `README.md`, `CLAUDE.md` (commands),
+`docs/PROGRESS.md`, `docs/DECISIONS.md`, `docs/SECURITY.md`, `docs/KNOWN_ISSUES.md`,
+`docs/TEST_CASES.md`, `docs/DEPLOYMENT.md`, `supabase/README.md`.
+
+## P1-4. Features implemented
+| Feature | Status |
+|---|---|
+| Tables: profiles, role_assignments, policy_versions, policy_acceptances, feature_flags, audit_logs, analytics_events, account_deletion_requests (+ private idempotency, rate-limit, settings) | Implemented, tested |
+| Registration via `auth-register`: Zod validation, IST-calendar DOB ≥ 18 (server and DB trigger), policy acceptance of current versions, IP and email rate limits, identical 202 answer for new and existing emails (no enumeration) | Implemented, tested |
+| Email verification through local Mailpit; unverified sign-in refused | Implemented, tested |
+| Roles only from `role_assignments`; metadata escalation ignored; no self-grant; last SUPER_ADMIN cannot be revoked | Implemented, tested |
+| Admin access requires active account + admin role + AAL2 (TOTP) in the database (`private.is_admin`) and in the UI | Implemented, tested |
+| Suspension revokes sessions and refresh tokens and blocks writes; reinstatement | Implemented, tested |
+| Account deletion request / cancel (request only; execution is a later phase) | Implemented, tested |
+| Emergency switches (9 flags) with mandatory reason and audit row incl. request ID | Implemented, tested |
+| Allow-listed analytics events with pseudonymous HMAC IDs | Implemented, tested (pgTAP) |
+| Edge shared module: envelope, request IDs, error catalogue (no raw DB errors), redacting logger, CORS allow-list, body limit, rate limiting, idempotency, provider registry refusing fakes outside local/test/development | Implemented, unit-tested |
+| Flutter: Riverpod/GoRouter/Freezed/Dio, design tokens, Inter bundled with OFL, tokens in flutter_secure_storage, PKCE, config refuses service-role keys, auth screens, suspended guard, sign out everywhere, deletion request, fake-provider banner | Implemented, widget/unit-tested. **Not run on a device** (no Android SDK / Xcode here) |
+| Admin: config refuses service-role keys, sessionStorage session, login → role → MFA enrol/challenge, role-filtered navigation of all 17 PRD §21 sections (unbuilt ones say so, no fake data), Customers, Settings, Audit Logs, CSP headers | Implemented, tested (unit + browser smoke) |
+| Super-admin bootstrap (`scripts/bootstrap-super-admin.sql`) | Implemented, tested locally |
+
+## P1-5. Commands executed (key)
+```text
+supabase start / supabase db reset
+pg_prove supabase/tests/database/*.test.sql
+(cd supabase/functions && deno fmt --check && deno lint && deno check */index.ts && deno test --allow-env --no-prompt tests/*.test.ts)
+scripts/test-integration.sh
+scripts/test-admin-smoke.sh
+scripts/check-policy-hashes.sh
+(cd apps/mobile && flutter analyze && flutter test && dart run build_runner build -d)
+(cd apps/admin && npm run lint && npm run typecheck && npm test && npm run build)
+gitleaks dir . -c .gitleaks.toml
+```
+
+## P1-6. Tests passed
+| Suite | Result |
+|---|---|
+| pgTAP (registration 22, RLS matrix 64, account lifecycle 43) | **129/129** after a fresh `supabase db reset` |
+| Deno unit (shared module + function handlers) | **35/35**; fmt, lint, type check clean |
+| Deno E2E against local stack (`scripts/test-integration.sh`) | **7/7**, repeated runs |
+| Admin browser smoke (`scripts/test-admin-smoke.sh`) | **12/12 checks**: register → verify → bootstrap → wrong password generic → TOTP enrol required → dashboard → flag on/off with reason → audit rows → sign out clears tokens → no unexpected HTTP/console errors |
+| Admin unit (Vitest) | **26/26**; lint (0 warnings), typecheck, production build pass |
+| Flutter | `flutter analyze` no issues; **35/35** tests incl. 2.0× text scale, tap-target, label and contrast guidelines |
+| Policy draft hashes vs seed | match |
+| gitleaks (working tree) | no findings in committed files (9 findings only in gitignored `supabase/.temp`, `apps/mobile/build`: local stack keys and SDK test-cache bytes) |
+| CI on GitHub for this commit | Recorded in the founder report message; not claimed here before it runs |
+
+## P1-7. Tests failed during this work (all disclosed, all fixed)
+1. **Security bug found by tests:** Supabase default privileges left `get_my_account` and `rate_limit_hit` executable by `anon`, and `idempotency_begin` by `authenticated`. Fixed with explicit revokes; pgTAP now asserts exact allow-lists of callable functions per role.
+2. Edge runtime returned 503: its container does not trust the sandbox proxy CA, so npm imports failed. Fixed with `nodeModulesDir: manual` + `deno install`.
+3. E2E initially used the service role for table access, which (correctly) has no table grants. Switched to an owner DB connection; test now asserts service-role inserts are refused.
+4. E2E resend-limit assertion was too strict (GoTrue's own 1 s limit returns 429). Relaxed to: first 202, fourth 429, every answer 202 or 429.
+5. pgTAP: ambiguous column reference and a wrong plan count (40 → 43).
+6. **Accessibility bug:** language dropdown overflowed 37 px at 2.0× text on a 320 px screen. Replaced with radio buttons.
+7. Release Android manifest lacked INTERNET permission. Added.
+8. Admin smoke: two 401s after sign-out (queries refetched while signed out). Fixed: session settles first and cached admin data is dropped on sign-out.
+9. Tooling: Deno `no-control-regex` lint, TypeScript 7 incompatible with typescript-eslint (pinned 6.0.3), `baseUrl` deprecation, non-null assertions, generated `account.g.dart` not matching `dart format` (CI now format-checks hand-written files only and requires generated files to match build_runner byte-for-byte).
+
+## P1-8. Not run / not possible here
+- Android/iOS builds and on-device `integration_test` (no Android SDK, no Xcode). Founder machine or CI with SDKs needed.
+- OSV scan locally (`api.osv.dev` blocked by the sandbox proxy). Runs in CI for `apps/admin` and `apps/mobile` lockfiles. `deno.lock` is not scanned (format support unconfirmed).
+- CORS allow-list through a real gateway: the local Kong gateway answers CORS with `*` itself, so only the unit test covers it (KNOWN_ISSUES K14).
+- Phase 0 suites were not re-run in this phase (their code is unchanged; only their CI actions were pinned).
+
+## P1-9. Security concerns
+See `docs/SECURITY.md` §2b and findings F10–F12. Most important: the client IP used for rate limiting is the first `X-Forwarded-For` entry, which a client can spoof (F11). Email and GoTrue limits still apply. Must be verified behind the hosted gateway.
+
+## P1-10. Blockers / founder decisions needed
+1. **Phase 1 approval** before Phase 2 starts.
+2. **App identifier:** `app.someone.someone` is a placeholder (Android applicationId, iOS bundle ID). Choose the final ID before any store or Firebase setup.
+3. **Legal text:** Terms and Privacy are placeholders; qualified legal review is required before any real user.
+4. Phase 0 items still open: D-009/F7 acceptance, D-013 dev credentials, D-003 intelligibility test, D-019 trial budget.
+
+## P1-11. External credentials required
+None for Phase 1. Everything ran on the local stack. Dev credentials from the Phase 0 list are still needed for hosted verification.
+
+## P1-12. Infrastructure expenditure
+₹0. No accounts, projects or resources created.
+
+## P1-13. Next phase
+Phase 2 per IMPLEMENTATION_PLAN.md, **only after founder approval of Phase 1.**
+
+---|---|---|
 | 0 — Repository and feasibility | **v2 safeguards complete locally.** Hosted verification (V1–V7, H1–H5) **blocked: no dev credentials yet** | Decision PRD v2.0 **approved 2026-12-13**. Phase 0 completion review: **awaiting** |
 | 1–8 | Not started. Phase 1 must not begin until Phase 0 completion is reviewed and approved | — |
 

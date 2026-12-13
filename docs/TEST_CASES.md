@@ -4,6 +4,20 @@ Master catalogue from PRD §27. Status: **PASS (P0-POC)** = passed in a Phase 0 
 re-implemented against production code) · **Pending (Pn)** = scheduled for phase n · **Manual** =
 needs real devices or people. Evidence paths are relative to the repo root.
 
+## Phase 1 executed results (2026-12-13, local stack)
+| Suite | Command | Result |
+|---|---|---|
+| pgTAP: registration trigger (DOB ≥ 18 IST, policy acceptance, flags) | `pg_prove supabase/tests/database/auth_registration.test.sql` | 22/22 pass |
+| pgTAP: RLS matrix (anon, customer, listener, 6 admin roles, AAL1 vs AAL2, callable-function allow-lists) | `pg_prove supabase/tests/database/rls_matrix.test.sql` | 64/64 pass |
+| pgTAP: account lifecycle (roles, suspension, deletion request, flags, audit, analytics, server state) | `pg_prove supabase/tests/database/account_lifecycle.test.sql` | 43/43 pass |
+| Deno unit: shared module + handlers | `cd supabase/functions && deno test --allow-env --no-prompt tests/*.test.ts` | 35/35 pass |
+| Deno E2E: register, verify, enumeration, underage, escalation, admin MFA, suspension, flags, audit, deletion, rate limits | `scripts/test-integration.sh` | 7/7 pass |
+| Admin unit (config, envelope, nav, AuthGate states, role routing, flag reason, XSS, suspension) | `cd apps/admin && npm test` | 26/26 pass |
+| Admin browser smoke | `scripts/test-admin-smoke.sh` | 12/12 checks pass |
+| Flutter unit + widget (validators, config, envelope, router redirects, auth flow, accessibility guidelines at 2.0× text) | `cd apps/mobile && flutter test` | 35/35 pass |
+| Policy hash check | `scripts/check-policy-hashes.sh` | pass |
+| On-device Flutter integration test | — | **Not run** (no SDKs here) |
+
 ## Phase 0 v2 executed results (2026-12-13, Founder Decision PRD v2.0)
 | Suite | Command | Result |
 |---|---|---|

@@ -10,4 +10,8 @@ paths = [
 regexes = [
   '''secret_secret_secret_secret_secret_00''',
   '''poc-local-only''',
+  # Phase 1 synthetic test fixtures (redaction / rate-limit unit tests, local smoke-test password).
+  '''Synthetic-Pass-1234''',
+  '''abcdefghijklmnop000[0-9]''',
+  '''eyJhbGciOiJIUzI1NiJ9\.eyJzdWIiOiIxMjM0In0\.c2lnbmF0dXJlMTIz''',
 ]

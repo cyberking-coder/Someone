@@ -1,6 +1,7 @@
 # Deployment
 
-**Nothing has been deployed.** No vendor account, bucket, Worker, project or billable resource has
+**Nothing has been deployed.** Phase 1 runs only on the local Supabase CLI stack (see README
+"Local development"). No vendor account, bucket, Worker, project or billable resource has
 been created. Every step below requires explicit founder approval, and all accounts must be
 **owned by the founder** (PRD §32), with engineering access granted via scoped credentials.
 

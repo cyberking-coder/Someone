@@ -1,0 +1,25 @@
+{
+  "nodeModulesDir": "manual",
+  "imports": {
+    "zod": "npm:zod@4.6.7",
+    "@supabase/supabase-js": "npm:@supabase/supabase-js@2.120.0",
+    "@std/assert": "jsr:@std/assert@1.0.19",
+    "pg": "npm:pg@8.23.1"
+  },
+  "compilerOptions": {
+    "strict": true,
+    "noImplicitReturns": true,
+    "noUnusedLocals": true
+  },
+  "lint": {
+    "rules": {
+      "tags": [
+        "recommended"
+      ]
+    }
+  },
+  "fmt": {
+    "lineWidth": 110,
+    "singleQuote": true
+  }
+}
