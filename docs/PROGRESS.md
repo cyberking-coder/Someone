@@ -3,7 +3,7 @@
 | Phase | Status | Founder approval |
 |---|---|---|
 | 0 — Repository and feasibility | v2 safeguards complete locally. Hosted verification (V1–V7, H1–H5) **blocked: no dev credentials yet** | **Approved 2026-12-13** ("approved, start phase 1") |
-| 1 — Application foundation | **Complete locally; awaiting founder review.** All local exit criteria met (see below). CI result for the pushed commit is recorded in §P1-6 | **Awaiting** |
+| 1 — Application foundation | **Complete locally; awaiting founder review.** All exit criteria met locally and in CI | **Awaiting** |
 | 2–8 | Not started. Phase 2 must not begin until Phase 1 is reviewed and approved | — |
 
 ---
@@ -16,7 +16,7 @@ Phase 1 (IMPLEMENTATION_PLAN.md), local scope only. Exit criteria:
 |---|---|
 | Auth flows work end to end locally | **Tested.** Deno E2E 7/7 (API level) and admin browser smoke test 12/12 checks, both against the local Supabase stack with Mailpit |
 | RLS matrix green | **Tested.** pgTAP 129/129, including anon / customer / listener / every admin role, and allow-lists of callable functions |
-| CI green | Workflow `.github/workflows/phase1.yml` added. Result of the pushed run: see §P1-6 |
+| CI green | **Tested.** GitHub Actions on commit 75d4b44: phase1 (mobile, admin, functions-unit, stack, secret-scan, dependency-scan) and phase0 (all 6 jobs) all succeeded |
 
 Nothing was deployed. No vendor account, hosted project or paid resource was created. ₹0 spent.
 
@@ -78,7 +78,7 @@ gitleaks dir . -c .gitleaks.toml
 | Flutter | `flutter analyze` no issues; **35/35** tests incl. 2.0× text scale, tap-target, label and contrast guidelines |
 | Policy draft hashes vs seed | match |
 | gitleaks (working tree) | no findings in committed files (9 findings only in gitignored `supabase/.temp`, `apps/mobile/build`: local stack keys and SDK test-cache bytes) |
-| CI on GitHub for this commit | Recorded in the founder report message; not claimed here before it runs |
+| CI on GitHub (commit 75d4b44) | phase1 run 49106086087: 6/6 jobs success (stack job ran migrations, pgTAP, E2E and admin browser smoke on a fresh runner; OSV scan clean). phase0 run 49106086175: 6/6 success |
 
 ## P1-7. Tests failed during this work (all disclosed, all fixed)
 1. **Security bug found by tests:** Supabase default privileges left `get_my_account` and `rate_limit_hit` executable by `anon`, and `idempotency_begin` by `authenticated`. Fixed with explicit revokes; pgTAP now asserts exact allow-lists of callable functions per role.
